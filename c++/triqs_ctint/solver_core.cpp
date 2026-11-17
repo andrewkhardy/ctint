@@ -106,20 +106,43 @@ namespace triqs_ctint {
     std::sort(params.insertion_types.begin(), params.insertion_types.end());
     std::ignore = std::unique(params.insertion_types.begin(), params.insertion_types.end());
 
+    // The insertion types done by the submatrix batches: the single ones, and with submatrix_multi all of them
+    std::vector<int> batch_types;
+    if (params.use_submatrix)
+      for (int num_insert : params.insertion_types)
+        if ((num_insert == 1 or params.submatrix_multi) and std::find(batch_types.begin(), batch_types.end(), num_insert) == batch_types.end())
+          batch_types.push_back(num_insert);
+
+    int n_dense_types = 0; // insertion types left to the dense insert and remove moves
     for (auto &&num_insert : params.insertion_types) {
-      if (num_insert == 1 and params.use_submatrix) continue; // done by the submatrix batches below
+      if (std::find(batch_types.begin(), batch_types.end(), num_insert) != batch_types.end()) continue; // done by the batches below
+      ++n_dense_types;
       mc.add_move(moves::insert{&qmc_config, vertex_factories, rng, num_insert, params.max_order}, "insert " + std::to_string(num_insert));
       mc.add_move(moves::remove{&qmc_config, vertex_factories, rng, num_insert, params.max_order}, "remove " + std::to_string(num_insert));
     }
-    if (params.use_submatrix) {
+    if (not batch_types.empty()) {
       TRIQS_ASSERT2(params.submatrix_size > 0, "ERROR: submatrix_size must be positive.");
-      // weight 2 / submatrix_size: as many single insertions and removals per weight as the two moves it replaces
-      mc.add_move(moves::submatrix{&qmc_config, vertex_factories, rng, params.submatrix_size, params.max_order}, "submatrix",
-                  2.0 / params.submatrix_size);
+      // weight 2 n_types / submatrix_size: as many insertion and removal steps of each type per weight as the 2 n_types
+      // moves (weight 1 each) it replaces
+      mc.add_move(moves::submatrix{&qmc_config, vertex_factories, rng, params.submatrix_size, params.max_order, batch_types}, "submatrix",
+                  2.0 * double(batch_types.size()) / params.submatrix_size);
     }
     if (params.use_auxiliary_spin_flip) {
       TRIQS_ASSERT2(params.n_s == 2, "ERROR: Auxiliary spin-flip move requires n_s = 2.");
       mc.add_move(moves::spinflip{&qmc_config, vertex_factories, rng, /* n_spinflips */ 1, params.max_order}, "auxiliary spin-flip");
+    }
+
+    // A cycle makes length_cycle elementary steps on average, as without use_submatrix: a batch (weight w_b =
+    // 2 T_b / K, K steps) and the other moves (total weight W_o, one step each) make e = (2 T_b + W_o) / (w_b + W_o)
+    // steps per move of mc_generic, so a cycle is length_cycle / e moves (at least one)
+    long length_cycle = params.length_cycle;
+    if (not batch_types.empty()) {
+      double T_b = batch_types.size(), K = params.submatrix_size;
+      double W_o = 2.0 * n_dense_types + (params.use_auxiliary_spin_flip ? 1 : 0);
+      double e   = (2 * T_b + W_o) / (2 * T_b / K + W_o);
+      length_cycle = std::max(1l, std::lround(params.length_cycle / e));
+      report(3) << "use_submatrix: " << length_cycle << " moves per cycle, " << e << " elementary steps per move on average ("
+                << params.length_cycle << " steps per cycle)\n";
     }
 
     // Register warmup measurements
@@ -128,7 +151,7 @@ namespace triqs_ctint {
 
     // Warmup
     report(3) << "\nWarming up ..." << std::endl;
-    mc.run(params.n_warmup_cycles, params.length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    mc.run(params.n_warmup_cycles, length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
     double warmup_time_ = mc.get_accumulation_time();
 
     // Clear warmup measurements
@@ -164,7 +187,7 @@ namespace triqs_ctint {
 
     // Perform QMC run and collect results
     report(3) << "\nAccumulating ..." << std::endl;
-    mc.run(params.n_cycles, params.length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    mc.run(params.n_cycles, length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
     double accumulation_time_ = mc.get_accumulation_time();
     mc.collect_results(world);
     warmup_time       = mpi::all_reduce(warmup_time_, world, MPI_MAX);

@@ -5,7 +5,10 @@
 
 #include "./submatrix.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <functional>
 #include <vector>
 
 namespace triqs_ctint::moves {
@@ -37,13 +40,24 @@ namespace triqs_ctint::moves {
     int n_fact      = vertex_factories.size();
     long n_blocks   = dets.size();
     using pair_t    = det_t::pair_t;
+    TRIQS_ASSERT(not n_vertices.empty());
 
-    // The kind of every step (insertion or removal, 1/2 each), and a candidate vertex for every insertion
-    std::vector<char> is_insert(n_steps);
+    // Every step: insertion or removal (1/2 each), the number of vertices n, and for an insertion its n candidate
+    // vertices (cand[first], ..., cand[first + n - 1]). With n_vertices = {1} the random numbers are drawn as before
+    // the multi-vertex steps existed.
+    struct step_t {
+      bool insert;
+      int n;
+      long first;
+    };
+    std::vector<step_t> steps(n_steps);
     std::vector<vertex_t> cand;
-    for (auto &b : is_insert) {
-      b = rng() < 0.5;
-      if (b) cand.push_back(vertex_factories[rng(n_fact)]());
+    for (auto &st : steps) {
+      st.insert = rng() < 0.5;
+      st.n      = (n_vertices.size() == 1) ? n_vertices[0] : n_vertices[rng(int(n_vertices.size()))];
+      st.first  = long(cand.size());
+      if (st.insert)
+        for (int k = 0; k < st.n; ++k) cand.push_back(vertex_factories[rng(n_fact)]());
     }
 
     // The candidates' pairs, appended to their blocks as off pairs
@@ -74,71 +88,110 @@ namespace triqs_ctint::moves {
 
     for (long b = 0; b < n_blocks; ++b) dets[b].begin_batch(std::move(xc[b]), std::move(yc[b]));
 
+    // The pairs a step switches, gathered per block: one try_toggle per block, all its pairs together
+    std::vector<std::vector<pair_t>> toggles(n_blocks);
+    std::vector<int> touched;
+    auto add_pair = [&](int b, pair_t const &p) {
+      if (toggles[b].empty()) touched.push_back(b);
+      toggles[b].push_back(p);
+    };
+    auto try_toggles = [&]() {
+      g_tau_scalar_t det_ratio = 1;
+      for (int b : touched) det_ratio *= dets[b].try_toggle(toggles[b]);
+      return det_ratio;
+    };
+    auto end_toggles = [&](bool accepted) {
+      for (int b : touched) {
+        if (accepted)
+          dets[b].accept_toggle();
+        else
+          dets[b].reject_toggle();
+        toggles[b].clear();
+      }
+      touched.clear();
+    };
+
     mc_weight_t sign = 1;
     long order       = vertices.size();
-    long next        = 0; // next candidate
     std::vector<char> removed(vertices.size(), 0);
     std::vector<char> accepted(cand.size(), 0);
+    std::vector<long> pick;
 
-    for (int step = 0; step < n_steps; ++step) {
-      std::array<int, 2> block;
-      std::array<pair_t, 2> pr;
-      double proposal_ratio; // weight factor of the move, as in insert.cpp / remove.cpp
-      long a = -1;
-
-      if (is_insert[step]) {
-        auto const &v = cand[next];
-        if (max_order != -1 and order + 1 >= max_order) {
-          ++next;
-          continue;
-        }
-        auto vp = pairs_of(v);
-        for (int i : {0, 1}) {
-          block[i] = vp.block[i];
-          pr[i]    = dets[block[i]].candidate(cand_pair[next][i].i);
-        }
-        proposal_ratio = 1.0 / double(order + 1) * n_fact / v.proposition_proba;
-        auto det_ratio = dets[block[0]].try_toggle({pr[0]}) * dets[block[1]].try_toggle({pr[1]});
-        auto R         = mc_weight_t{det_ratio} * proposal_ratio * v.amplitude;
-        if (rng() < std::min(1.0, double(std::abs(R)))) {
-          for (int i : {0, 1}) dets[block[i]].accept_toggle();
-          sign *= R / std::abs(R);
-          on.push_back({next, true, true, block, pr});
-          accepted[next] = 1;
-          ++order;
-        } else
-          for (int i : {0, 1}) dets[block[i]].reject_toggle();
-        ++next;
-      } else {
-        if (order == 0) continue;
-        a         = rng(int(on.size()));
-        auto &o   = on[a];
-        auto const &v = o.is_cand ? cand[o.k] : vertices[o.k];
-        if (not o.found) { // an existing vertex: its pairs in the matrices at the start of the batch
+    for (auto const &st : steps) {
+      int n = st.n;
+      if (st.insert) {
+        // As moves::insert with n_insertions = n: prod_k amplitude_k n_fact / proposition_proba_k / (order + n)^n
+        if (max_order != -1 and order + n >= max_order) continue;
+        double proposal_ratio = 1.0 / std::pow(double(order + n), n);
+        U_scalar_t amplitude  = 1;
+        for (int k = 0; k < n; ++k) {
+          long c        = st.first + k;
+          auto const &v = cand[c];
+          proposal_ratio *= n_fact / v.proposition_proba;
+          amplitude *= v.amplitude;
           auto vp = pairs_of(v);
-          for (int i : {0, 1}) {
-            o.block[i] = vp.block[i];
-            o.pr[i]    = dets[o.block[i]].find_pair(vp.c[i], vp.cdag[i]);
-          }
-          o.found = true;
+          for (int i : {0, 1}) add_pair(vp.block[i], dets[vp.block[i]].candidate(cand_pair[c][i].i));
         }
-        block          = o.block;
-        pr             = o.pr;
-        proposal_ratio = double(order) * v.proposition_proba / n_fact;
-        auto det_ratio = dets[block[0]].try_toggle({pr[0]}) * dets[block[1]].try_toggle({pr[1]});
-        auto R         = mc_weight_t{det_ratio} * proposal_ratio / v.amplitude;
-        if (rng() < std::min(1.0, double(std::abs(R)))) {
-          for (int i : {0, 1}) dets[block[i]].accept_toggle();
+        auto R = mc_weight_t{try_toggles()} * proposal_ratio * amplitude;
+        bool acc = rng() < std::min(1.0, double(std::abs(R)));
+        end_toggles(acc);
+        if (acc) {
           sign *= R / std::abs(R);
-          if (o.is_cand)
-            accepted[o.k] = 0;
-          else
-            removed[o.k] = 1;
-          on[a] = on.back();
-          on.pop_back();
-          --order;
-        } else
-          for (int i : {0, 1}) dets[block[i]].reject_toggle();
+          for (int k = 0; k < n; ++k) {
+            long c  = st.first + k;
+            auto vp = pairs_of(cand[c]);
+            on.push_back({c, true, true, {vp.block[0], vp.block[1]},
+                          {dets[vp.block[0]].candidate(cand_pair[c][0].i), dets[vp.block[1]].candidate(cand_pair[c][1].i)}});
+            accepted[c] = 1;
+          }
+          order += n;
+        }
+      } else {
+        // As moves::remove with n_removals = n: n uniformly chosen vertices, rejected unless all distinct;
+        // prod_k proposition_proba_k / (n_fact amplitude_k) * order^n
+        if (long(on.size()) < n) continue;
+        pick.clear();
+        bool distinct = true;
+        for (int k = 0; k < n and distinct; ++k) {
+          long a = rng(int(on.size()));
+          if (std::find(pick.begin(), pick.end(), a) != pick.end()) distinct = false;
+          pick.push_back(a);
+        }
+        if (not distinct) continue;
+        double proposal_ratio = std::pow(double(order), n);
+        U_scalar_t amplitude  = 1;
+        for (long a : pick) {
+          auto &o       = on[a];
+          auto const &v = o.is_cand ? cand[o.k] : vertices[o.k];
+          if (not o.found) { // an existing vertex: its pairs in the matrices at the start of the batch
+            auto vp = pairs_of(v);
+            for (int i : {0, 1}) {
+              o.block[i] = vp.block[i];
+              o.pr[i]    = dets[o.block[i]].find_pair(vp.c[i], vp.cdag[i]);
+            }
+            o.found = true;
+          }
+          proposal_ratio *= v.proposition_proba / n_fact;
+          amplitude *= v.amplitude;
+          for (int i : {0, 1}) add_pair(o.block[i], o.pr[i]);
+        }
+        auto R = mc_weight_t{try_toggles()} * proposal_ratio / amplitude;
+        bool acc = rng() < std::min(1.0, double(std::abs(R)));
+        end_toggles(acc);
+        if (acc) {
+          sign *= R / std::abs(R);
+          std::sort(pick.begin(), pick.end(), std::greater<>()); // swap-and-pop from the back keeps lower indices valid
+          for (long a : pick) {
+            auto const &o = on[a];
+            if (o.is_cand)
+              accepted[o.k] = 0;
+            else
+              removed[o.k] = 1;
+            on[a] = on.back();
+            on.pop_back();
+          }
+          order -= n;
+        }
       }
     }
 

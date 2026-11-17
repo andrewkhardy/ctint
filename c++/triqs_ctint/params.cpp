@@ -45,6 +45,7 @@ namespace triqs_ctint {
     h5_write(grp, "insertion_types", sp.insertion_types);
     h5_write(grp, "use_submatrix", sp.use_submatrix);
     h5_write(grp, "submatrix_size", sp.submatrix_size);
+    h5_write(grp, "submatrix_multi", sp.submatrix_multi);
     h5_write(grp, "use_auxiliary_spin_flip", sp.use_auxiliary_spin_flip);
     h5_write(grp, "max_time", sp.max_time);
     h5_write(grp, "verbosity", sp.verbosity);
@@ -96,6 +97,7 @@ namespace triqs_ctint {
     h5::try_read(grp, "insertion_types", sp.insertion_types);
     h5::try_read(grp, "use_submatrix", sp.use_submatrix);
     h5::try_read(grp, "submatrix_size", sp.submatrix_size);
+    h5::try_read(grp, "submatrix_multi", sp.submatrix_multi);
     h5::try_read(grp, "use_auxiliary_spin_flip", sp.use_auxiliary_spin_flip);
     h5_read(grp, "max_time", sp.max_time);
     h5_read(grp, "measure_average_sign", sp.measure_average_sign);

@@ -11,13 +11,15 @@
 namespace triqs_ctint::moves {
 
   /**
-   * A batch of single-vertex insertions and removals with submatrix updates of the determinants (use_submatrix).
+   * A batch of vertex insertions and removals with submatrix updates of the determinants (use_submatrix).
    *
-   * One attempt makes n_steps Metropolis steps, each an insertion (probability 1/2) of a vertex drawn from the vertex
-   * factories or a removal of a uniformly chosen vertex, with the weights of the insert and remove moves. The
-   * determinants are updated once, at the end of the batch (submatrix_det). The attempt returns the change of sign
-   * (modulus 1), so mc_generic always accepts it. Vertices must be density-density, with their two (c, c^dagger) pairs
-   * in two different blocks (as U n_up n_dn).
+   * One attempt makes n_steps Metropolis steps. Each is an insertion or a removal (probability 1/2 each) of n vertices,
+   * n drawn uniformly from n_vertices (the insertion types the batch replaces; 1 alone draws nothing): an insertion of
+   * n vertices drawn from the vertex factories, or a removal of n uniformly chosen distinct vertices, with the weights
+   * of the insert and remove moves with n_insertions = n_removals = n. All pairs of the n vertices are switched
+   * together, one try_toggle per block. The determinants are updated once, at the end of the batch (submatrix_det). The
+   * attempt returns the change of sign (modulus 1), so mc_generic always accepts it. Vertices must be density-density,
+   * with their two (c, c^dagger) pairs in two different blocks (as U n_up n_dn).
    */
   struct submatrix {
 
@@ -35,6 +37,9 @@ namespace triqs_ctint::moves {
 
     /// Maximum perturbation order (<0 : unlimited)
     int max_order = -1;
+
+    /// Numbers of vertices inserted or removed together, one drawn per step (the insertion types of the batch)
+    std::vector<int> n_vertices = {1};
 
     /// Run a batch, return the change of sign
     mc_weight_t attempt();
