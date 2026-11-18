@@ -105,6 +105,14 @@ namespace triqs_ctint {
     /// the single ones; false keeps the dense double moves.
     bool submatrix_multi = true;
 
+    /// The configuration the Markov chain starts from, as solver_core::last_configuration of an earlier solve: the
+    /// static vertices (terms of h_int) as flat triples (vertex_label, tau, s), tau the position on the fine time grid
+    /// of tau_t (beta n / n_max, so independent of beta). The determinants are rebuilt with this solve's G0 and alpha,
+    /// a vertex whose insertion has a vanishing or non-finite determinant ratio is left out, and the chain starts at
+    /// the sign of the rebuilt configuration. Any start is a valid one: only the warmup it needs changes. Each MPI
+    /// rank passes its own. Empty: start from the empty configuration.
+    std::vector<long> initial_configuration = {};
+
     /// Use auxiliary spin-flip insertion (requires \f$ n_s = 2 \f$)?
     bool use_auxiliary_spin_flip = false;
 

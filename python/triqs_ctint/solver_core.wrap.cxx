@@ -179,6 +179,7 @@ static int synth_constructor_7569c250(PyObject *self, PyObject *args, PyObject *
   de("use_submatrix", self_c.use_submatrix, true);
   de("submatrix_size", self_c.submatrix_size, true);
   de("submatrix_multi", self_c.submatrix_multi, true);
+  de("initial_configuration", self_c.initial_configuration, true);
   de("use_auxiliary_spin_flip", self_c.use_auxiliary_spin_flip, true);
   de("max_time", self_c.max_time, true);
   de("max_order", self_c.max_order, true);
@@ -257,87 +258,89 @@ submatrix_size : {par_11}, default=32
 
 submatrix_multi : {par_12}, default=true
 
-use_auxiliary_spin_flip : {par_13}, default=false
+initial_configuration : {par_13}, default={}
 
-max_time : {par_14}, default=-1
+use_auxiliary_spin_flip : {par_14}, default=false
 
-max_order : {par_15}, default=-1
+max_time : {par_15}, default=-1
 
-verbosity : {par_16}, default== 0 ? 3 : 0
+max_order : {par_16}, default=-1
 
-rethrow_exception : {par_17}, default=true
+verbosity : {par_17}, default== 0 ? 3 : 0
 
-measure_sign_only : {par_18}, default=false
+rethrow_exception : {par_18}, default=true
 
-measure_average_sign : {par_19}, default=true
+measure_sign_only : {par_19}, default=false
 
-measure_average_k : {par_20}, default=true
+measure_average_sign : {par_20}, default=true
 
-measure_auto_corr_time : {par_21}, default=true
+measure_average_k : {par_21}, default=true
 
-measure_histogram : {par_22}, default=false
+measure_auto_corr_time : {par_22}, default=true
 
-measure_density : {par_23}, default=true
+measure_histogram : {par_23}, default=false
 
-measure_M_tau : {par_24}, default=true
+measure_density : {par_24}, default=true
 
-measure_M_iw : {par_25}, default=false
+measure_M_tau : {par_25}, default=true
 
-measure_M4_iw : {par_26}, default=false
+measure_M_iw : {par_26}, default=false
 
-measure_M4pp_iw : {par_27}, default=false
+measure_M4_iw : {par_27}, default=false
 
-measure_M4ph_iw : {par_28}, default=false
+measure_M4pp_iw : {par_28}, default=false
 
-n_iW_M4 : {par_29}, default=32
+measure_M4ph_iw : {par_29}, default=false
 
-n_iw_M4 : {par_30}, default=32
+n_iW_M4 : {par_30}, default=32
 
-measure_M3pp_iw : {par_31}, default=false
+n_iw_M4 : {par_31}, default=32
 
-measure_M3ph_iw : {par_32}, default=false
+measure_M3pp_iw : {par_32}, default=false
 
-n_iw_M3 : {par_33}, default=64
+measure_M3ph_iw : {par_33}, default=false
 
-n_iW_M3 : {par_34}, default=32
+n_iw_M3 : {par_34}, default=64
 
-measure_M3pp_tau : {par_35}, default=false
+n_iW_M3 : {par_35}, default=32
 
-measure_M3ph_tau : {par_36}, default=false
+measure_M3pp_tau : {par_36}, default=false
 
-measure_M3xph_tau : {par_37}, default=false
+measure_M3ph_tau : {par_37}, default=false
 
-n_tau_M3 : {par_38}, default=201
+measure_M3xph_tau : {par_38}, default=false
 
-measure_chi2pp_tau : {par_39}, default=false
+n_tau_M3 : {par_39}, default=201
 
-measure_chi2ph_tau : {par_40}, default=false
+measure_chi2pp_tau : {par_40}, default=false
 
-n_tau_chi2 : {par_41}, default=201
+measure_chi2ph_tau : {par_41}, default=false
 
-n_iw_chi2 : {par_42}, default=32
+n_tau_chi2 : {par_42}, default=201
 
-measure_chiAB_tau : {par_43}, default=false
+n_iw_chi2 : {par_43}, default=32
 
-chi_A_vec : {par_44}, default={}
+measure_chiAB_tau : {par_44}, default=false
 
-chi_B_vec : {par_45}, default={}
+chi_A_vec : {par_45}, default={}
 
-nfft_buf_size : {par_46}, default=100000
+chi_B_vec : {par_46}, default={}
 
-nfft_tol : {par_47}, default=1e-8
+nfft_buf_size : {par_47}, default=100000
 
-post_process : {par_48}, default=true
+nfft_tol : {par_48}, default=1e-8
 
-det_init_size : {par_49}, default=1000
+post_process : {par_49}, default=true
 
-det_n_operations_before_check : {par_50}, default=100
+det_init_size : {par_50}, default=1000
 
-det_precision_warning : {par_51}, default=1.e-8
+det_n_operations_before_check : {par_51}, default=100
 
-det_precision_error : {par_52}, default=1.e-5
+det_precision_warning : {par_52}, default=1.e-8
 
-det_singular_threshold : {par_53}, default=-1
+det_precision_error : {par_53}, default=1.e-5
+
+det_singular_threshold : {par_54}, default=-1
 
 )DOC",
                       "par",
@@ -354,6 +357,7 @@ det_singular_threshold : {par_53}, default=-1
                        c2py::python_typename<bool>(),
                        c2py::python_typename<int>(),
                        c2py::python_typename<bool>(),
+                       c2py::python_typename<std::vector<long>>(),
                        c2py::python_typename<bool>(),
                        c2py::python_typename<int>(),
                        c2py::python_typename<int>(),
@@ -424,6 +428,13 @@ constexpr auto _c2py_doc_member_b8efcf91 = R"DOC(Number of insertion and removal
 constexpr auto _c2py_doc_member_fa791e95 =
    R"DOC(With use_submatrix: the batches make every insertion type (the double insertions and removals too), not only
 the single ones; false keeps the dense double moves.)DOC";
+constexpr auto _c2py_doc_member_4141987d =
+   R"DOC(The configuration the Markov chain starts from, as solver_core::last_configuration of an earlier solve: the
+static vertices (terms of h_int) as flat triples (vertex_label, tau, s), tau the position on the fine time grid
+of tau_t (beta n / n_max, so independent of beta). The determinants are rebuilt with this solve's G0 and alpha,
+a vertex whose insertion has a vanishing or non-finite determinant ratio is left out, and the chain starts at
+the sign of the rebuilt configuration. Any start is a valid one: only the warmup it needs changes. Each MPI
+rank passes its own. Empty: start from the empty configuration.)DOC";
 constexpr auto _c2py_doc_member_49b77d49 = R"DOC(Use auxiliary spin-flip insertion (requires :math:`n_s = 2`)?)DOC";
 constexpr auto _c2py_doc_member_edcf89aa = R"DOC(Maximum runtime in seconds, use -1 to set infinite.)DOC";
 constexpr auto _c2py_doc_member_7eebfd75 = R"DOC(Maximum perturbation order accepted during insertion and removal moves (use -1 for unlimited).)DOC";
@@ -482,6 +493,7 @@ static PyObject *prop_get_dict_7569c250(PyObject *self, void *) {
   dic["use_submatrix"]                 = self_c.use_submatrix;
   dic["submatrix_size"]                = self_c.submatrix_size;
   dic["submatrix_multi"]               = self_c.submatrix_multi;
+  dic["initial_configuration"]         = self_c.initial_configuration;
   dic["use_auxiliary_spin_flip"]       = self_c.use_auxiliary_spin_flip;
   dic["max_time"]                      = self_c.max_time;
   dic["max_order"]                     = self_c.max_order;
@@ -543,6 +555,7 @@ constinit PyGetSetDef c2py::tp_getset<_c2py_cls_81f689d4>[] = {
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::use_submatrix, _c2py_cls_81f689d4>("use_submatrix", _c2py_doc_member_2a3bb3c3),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::submatrix_size, _c2py_cls_81f689d4>("submatrix_size", _c2py_doc_member_b8efcf91),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::submatrix_multi, _c2py_cls_81f689d4>("submatrix_multi", _c2py_doc_member_fa791e95),
+   c2py::getsetdef_from_member<&_c2py_cls_81f689d4::initial_configuration, _c2py_cls_81f689d4>("initial_configuration", _c2py_doc_member_4141987d),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::use_auxiliary_spin_flip, _c2py_cls_81f689d4>("use_auxiliary_spin_flip",
                                                                                                  _c2py_doc_member_49b77d49),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::max_time, _c2py_cls_81f689d4>("max_time", _c2py_doc_member_edcf89aa),
@@ -657,6 +670,13 @@ constexpr auto _c2py_doc_member_b5de05b1 = R"DOC(Average perturbation order.)DOC
 constexpr auto _c2py_doc_member_01901a8c = R"DOC(Error bar on the average sign.)DOC";
 constexpr auto _c2py_doc_member_509d57cc = R"DOC(Error bar on the average perturbation order.)DOC";
 constexpr auto _c2py_doc_member_851eded2 = R"DOC(Auto-correlation time.)DOC";
+constexpr auto _c2py_doc_member_6ff5eb89 =
+   R"DOC(The configuration at the end of the accumulation on this MPI rank (not reduced over the ranks), in the format
+of solve_params_t::initial_configuration: flat triples (vertex_label, tau, s) of its static vertices.)DOC";
+constexpr auto _c2py_doc_member_ba860df8 =
+   R"DOC(Vertices of initial_configuration rebuilt at the start of the solve on this rank, and those left out.)DOC";
+constexpr auto _c2py_doc_member_3cf3cede =
+   R"DOC(Vertices of initial_configuration rebuilt at the start of the solve on this rank, and those left out.)DOC";
 constexpr auto _c2py_doc_member_e1dc0ee4 = R"DOC(Warmup time in seconds.)DOC";
 constexpr auto _c2py_doc_member_4e70af8d = R"DOC(Accumulation time in seconds.)DOC";
 constexpr auto _c2py_doc_member_c558b41a = R"DOC(Perturbation-order distribution.)DOC";
@@ -760,6 +780,9 @@ constinit PyGetSetDef c2py::tp_getset<_c2py_cls_b7a6df6c>[] = {
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::average_sign_error, _c2py_cls_b7a6df6c>("average_sign_error", _c2py_doc_member_01901a8c),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::average_k_error, _c2py_cls_b7a6df6c>("average_k_error", _c2py_doc_member_509d57cc),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::auto_corr_time, _c2py_cls_b7a6df6c>("auto_corr_time", _c2py_doc_member_851eded2),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::last_configuration, _c2py_cls_b7a6df6c>("last_configuration", _c2py_doc_member_6ff5eb89),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::n_initial_restored, _c2py_cls_b7a6df6c>("n_initial_restored", _c2py_doc_member_ba860df8),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::n_initial_skipped, _c2py_cls_b7a6df6c>("n_initial_skipped", _c2py_doc_member_3cf3cede),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::warmup_time, _c2py_cls_b7a6df6c>("warmup_time", _c2py_doc_member_e1dc0ee4),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::accumulation_time, _c2py_cls_b7a6df6c>("accumulation_time", _c2py_doc_member_4e70af8d),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::histogram, _c2py_cls_b7a6df6c>("histogram", _c2py_doc_member_c558b41a),

@@ -11,6 +11,7 @@
 #include "./moves/submatrix.hpp"
 #include "./post_process.hpp"
 #include "./qmc_config.hpp"
+#include "./lazy_det_operation.hpp"
 #include "./vertex_factories.hpp"
 
 namespace triqs_ctint {
@@ -145,18 +146,62 @@ namespace triqs_ctint {
                 << params.length_cycle << " steps per cycle)\n";
     }
 
+    // The starting configuration (initial_configuration): the static vertices of an earlier solve, rebuilt one by one with
+    // this solve's G0 and alpha; the chain then starts at the sign of the product of their weights
+    mc_weight_t initial_sign = 1;
+    if (not params.initial_configuration.empty()) {
+      TRIQS_ASSERT2(params.initial_configuration.size() % 3 == 0, "ERROR: initial_configuration holds triples (vertex_label, tau, s).");
+      auto [indices, amplitudes] = static_vertex_data(params);
+      lazy_det_operation_t lazy_op(&qmc_config.dets);
+      for (size_t i = 0; i < params.initial_configuration.size(); i += 3) {
+        long label = params.initial_configuration[i], n = params.initial_configuration[i + 1], s = params.initial_configuration[i + 2];
+        TRIQS_ASSERT2(label >= 0 and label < long(indices.size()) and s >= 0 and s < params.n_s and n >= 0 and n <= long(tau_t::n_max),
+                      "ERROR: initial_configuration holds a vertex that is not a static vertex of this h_int and n_s.");
+        if (params.max_order >= 0 and qmc_config.perturbation_order() >= params.max_order) break;
+        vertex_t v = make_static_vertex(params, indices, amplitudes, int(label), tau_t{uint32_t(n)}, int(s));
+        lazy_op << v;
+        auto ratio = lazy_op.execute_try_insert();
+        if (std::isfinite(std::abs(ratio)) and std::abs(ratio) > 1e-12) {
+          for (auto &d : qmc_config.dets) d.complete_operation();
+          mc_weight_t w = mc_weight_t(ratio) * mc_weight_t(v.amplitude);
+          initial_sign *= w / std::abs(w);
+          qmc_config.vertex_lst.push_back(v);
+          ++n_initial_restored;
+        } else {
+          for (auto &d : qmc_config.dets) d.reject_last_try();
+          ++n_initial_skipped;
+        }
+      }
+      report(3) << "initial_configuration: " << n_initial_restored << " vertices rebuilt, " << n_initial_skipped << " left out, sign "
+                << initial_sign << "\n";
+    }
+
     // Register warmup measurements
     mc.add_measure(measures::average_sign{params, qmc_config, &result_set()}, "sign measure", /* enable_timer */ true, /* report */ true);
     mc.add_measure(measures::average_k{params, qmc_config, &result_set()}, "perturbation order measure", /* enable_timer */ true, /* report */ true);
 
     // Warmup
     report(3) << "\nWarming up ..." << std::endl;
-    mc.run(params.n_warmup_cycles, length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    if (params.initial_configuration.empty())
+      mc.run(params.n_warmup_cycles, length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    else // as the call above, with the sign of the rebuilt configuration
+      mc.run({.ncycles       = params.n_warmup_cycles,
+              .cycle_length  = length_cycle,
+              .stop_callback = triqs::utility::clock_callback(params.max_time),
+              .initial_sign  = initial_sign,
+              .comm          = mpi::communicator{},
+              .enable_measures = true,
+              .enable_calibration = false,
+              .phase              = triqs::mc_tools::mc_phase::accumulation});
     double warmup_time_ = mc.get_accumulation_time();
 
     // Clear warmup measurements
     mc.clear_measures();
-    container_set::operator=(container_set{});
+    {
+      auto [restored, skipped] = std::pair{n_initial_restored, n_initial_skipped};
+      container_set::operator=(container_set{});
+      n_initial_restored = restored, n_initial_skipped = skipped;
+    }
 
     // Register all measurements
     if (params.measure_average_sign)
@@ -189,6 +234,14 @@ namespace triqs_ctint {
     report(3) << "\nAccumulating ..." << std::endl;
     mc.run(params.n_cycles, length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
     double accumulation_time_ = mc.get_accumulation_time();
+
+    // The configuration of this rank, for the initial_configuration of a later solve (static vertices only)
+    {
+      long n_static = std::distance(params.h_int.begin(), params.h_int.end());
+      last_configuration.clear();
+      for (auto const &v : qmc_config.vertex_lst)
+        if (v.vertex_label < n_static) last_configuration.insert(last_configuration.end(), {long(v.vertex_label), long(v.tau1.n), long(v.s)});
+    }
     mc.collect_results(world);
     warmup_time       = mpi::all_reduce(warmup_time_, world, MPI_MAX);
     accumulation_time = mpi::all_reduce(accumulation_time_, world, MPI_MAX);
