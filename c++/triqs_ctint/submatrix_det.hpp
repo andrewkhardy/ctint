@@ -284,17 +284,17 @@ namespace triqs_ctint {
       return first;
     }
 
-    static int parity(std::vector<long> const &perm) { // parity of a permutation of its sorted values
-      std::vector<long> sorted(perm);
-      std::sort(sorted.begin(), sorted.end());
-      std::vector<long> pos(perm.size());
-      for (long k = 0; k < long(perm.size()); ++k) pos[k] = std::lower_bound(sorted.begin(), sorted.end(), perm[k]) - sorted.begin();
-      std::vector<bool> seen(perm.size(), false);
+    // parity of a permutation of 0, ..., n - 1 (every caller passes one: rows/columns of the batch matrix, row_num,
+    // col_num), from its cycles in O(n); no sort
+    static int parity(std::vector<long> const &perm) {
+      long n = long(perm.size());
+      for (long v : perm) TRIQS_ASSERT(v >= 0 and v < n);
+      std::vector<char> seen(n, 0);
       int par = 1;
-      for (long k = 0; k < long(perm.size()); ++k) {
+      for (long k = 0; k < n; ++k) {
         if (seen[k]) continue;
         long len = 0;
-        for (long l = k; not seen[l]; l = pos[l]) {
+        for (long l = k; not seen[l]; l = perm[l]) {
           seen[l] = true;
           ++len;
         }
@@ -343,9 +343,14 @@ namespace triqs_ctint {
       matrix_type res(N, N);
       for (long i = 0; i < N; ++i)
         for (long j = 0; j < N; ++j) res(i, j) = f(x_values[i], y_values[j]);
-      res        = nda::linalg::inv(res);
-      double r   = nda::max_element(nda::abs(res - mat_inv(range(N), range(N))));
-      double r2  = nda::max_element(nda::abs(res + mat_inv(range(N), range(N))));
+      res      = nda::linalg::inv(res);
+      double r = 0, r2 = 0; // max |res - M^-1| and max |res + M^-1| in one pass, no N x N temporaries
+      for (long i = 0; i < N; ++i)
+        for (long j = 0; j < N; ++j) {
+          double d = double(std::abs(res(i, j) - mat_inv(i, j)));
+          r        = std::isfinite(d) ? std::max(r, d) : INFINITY; // a NaN / inf must fail the check, not vanish in max
+          r2 = std::max(r2, double(std::abs(res(i, j) + mat_inv(i, j))));
+        }
       if (not(r < precision_error * r2)) TRIQS_RUNTIME_ERROR << "submatrix_det: deviation above critical threshold, N = " << N << ", " << r;
       if (not(r < precision_warning * r2))
         std::cerr << "Warning : submatrix_det deviation above warning threshold, N = " << N << ", max |M^-1 - M^-1_true| = " << r << "\n";
