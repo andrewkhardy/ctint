@@ -197,89 +197,41 @@ namespace triqs_ctint {
     container_set::operator=(container_set{});
     warmup_cycles_done = warmup_cycles_done_;
 
-    // Automatic length_cycle calibration
+    // Automatic length_cycle: cycles of one move give tau, the largest autocorrelation time in moves of the
+    // perturbation order and of each orbital's sign-weighted density (mc_generic::measure_autocorrelation); the
+    // accumulation then chooses the cycle length from it (mc_generic::accumulate_auto_cycle)
     int effective_length_cycle = params.length_cycle;
     bool auto_length_cycle     = (params.length_cycle < 0);
     if (auto_length_cycle) {
-      report(3) << "\nCalibrating length_cycle ..." << std::endl;
+      report(3) << "\nMeasuring the autocorrelation time ..." << std::endl;
       mc.set_verbosity(0);
-
-      // Register densities measure for calibration (gives proper auto_corr_time including density correlations)
-      mc.add_measure(measures::densities{params, qmc_config, &result_set()}, "calibration densities");
-
-      // Log-binning on perturbation order for convergence detection only
-      triqs::stat::log_binning<dcomplex> k_acc(dcomplex{0.0}, -1);
-      int64_t calib_count = 0;
-      double prev_tau     = -1.0;
-      int n_stable        = 0;
-      double next_print   = 2.0; // first periodic print after 2 seconds
-
-      constexpr int check_interval    = 500;
-      constexpr int min_calib         = 1000;
-      constexpr int max_calib         = 100000;
-      constexpr double tau_rtol       = 0.1;
-      constexpr int n_stable_required = 3;
-
-      auto clock_cb = triqs::utility::clock_callback(params.max_time);
-      auto t0       = std::chrono::steady_clock::now();
-
-      auto after_duty = [&]() {
-        k_acc << dcomplex(qmc_config.perturbation_order());
-        ++calib_count;
-      };
-
-      auto stop_cb = [&]() -> bool {
-        if (clock_cb()) return true;
-        if (calib_count < min_calib || calib_count % check_interval != 0) return false;
-
-        auto [mean, errs, taus, effs] = k_acc.mean_errors_and_taus(world);
-        double tau = taus.empty() ? 0.0 : std::real(taus.back());
-
-        // Periodic status print
-        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        if (elapsed > next_print) {
-          next_print = 1.25 * elapsed + 2.0;
-          report(3) << "  tau_ac = " << tau << " (" << calib_count << " cycles)\n";
+      auto observables = [&](std::vector<double> &x) {
+        x.assign(1, double(qmc_config.perturbation_order()));
+        for (int bl : range(params.n_blocks())) {
+          int const n = params.gf_struct[bl].second;
+          nda::array<c_t, 1> cs(n);
+          nda::array<cdag_t, 1> cdags(n);
+          for (int a = 0; a < n; ++a) {
+            cs(a)    = c_t{tau_t::zero(), a};
+            cdags(a) = cdag_t{tau_t::epsilon(), a};
+          }
+          auto ratios = qmc_config.dets[bl].insert_ratios(0, 0, cs, cdags);
+          for (int a = 0; a < n; ++a) x.push_back(std::real(mc.get_sign() * ratios(a)));
         }
-
-        if (prev_tau >= 0) {
-          double rel_change = std::abs(tau - prev_tau) / std::max(tau, 1.0);
-          if (rel_change < tau_rtol)
-            ++n_stable;
-          else
-            n_stable = 0;
-        }
-        prev_tau = tau;
-        return (n_stable >= n_stable_required);
       };
-
-      typename decltype(mc)::run_param_t rp;
-      rp.ncycles             = max_calib;
-      rp.cycle_length        = 1;
-      rp.stop_callback       = stop_cb;
-      rp.after_cycle_duty    = after_duty;
-      rp.comm                = world;
-      rp.enable_measures     = true;
-      rp.propagate_exception = params.rethrow_exception;
-      mc.run(rp);
-
-      // Collect results to compute auto_corr_time from the densities measure
-      mc.collect_results(world);
-      double tau_raw = auto_corr_time; // from container_set, includes density + perturbation order correlations
-
-      // Set length_cycle so that effective autocorrelation ≈ target_auto_corr_time
-      effective_length_cycle = std::max(1, static_cast<int>(std::ceil(tau_raw / params.target_auto_corr_time)));
-      effective_length_cycle = std::min(effective_length_cycle, params.max_length_cycle);
-
-      report(3) << "  tau_ac = " << tau_raw << " -> length_cycle = " << effective_length_cycle << "\n";
-
-      // Clean up calibration phase
-      mc.clear_measures();
-      auto saved = warmup_cycles_done;
-      container_set::operator=(container_set{});
-      warmup_cycles_done = saved;
+      constexpr long n_series = 100000;
+      mc.measure_autocorrelation({.ncycles             = n_series,
+                                  .stop_callback       = triqs::utility::clock_callback(params.max_time),
+                                  .comm                = world,
+                                  .propagate_exception = params.rethrow_exception},
+                                 observables);
+      auto const &cl = mc.get_cycle_length();
+      if (cl.tau_resolved)
+        report(3) << "  tau = " << cl.tau << " moves\n";
+      else
+        report(1) << "  WARNING: the series is too short for tau (fewer than 64 moves): cycles of 1 move for the calibration\n";
+      effective_length_cycle = std::clamp(int(std::lround(cl.tau)), 1, params.max_length_cycle);
       mc.set_verbosity(params.verbosity);
-      report(3) << std::endl;
     }
     length_cycle_used = effective_length_cycle;
 
@@ -323,7 +275,16 @@ namespace triqs_ctint {
 
     // Perform QMC run and collect results
     report(3) << "\nAccumulating ..." << std::endl;
-    mc.run(params.n_cycles, effective_length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    if (!auto_length_cycle)
+      mc.run(params.n_cycles, effective_length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+    else {
+      mc.accumulate_auto_cycle({.ncycles = params.n_cycles, .stop_callback = triqs::utility::clock_callback(params.max_time), .comm = world},
+                               params.max_length_cycle);
+      auto const &cl    = mc.get_cycle_length();
+      length_cycle_used = int(cl.length);
+      report(3) << "Cycle length " << cl.length << " moves: autocorrelation time " << cl.tau << " moves, a measurement costs "
+                << cl.measure_moves << " moves\n";
+    }
     double accumulation_time_ = mc.get_accumulation_time();
     mc.collect_results(world);
     warmup_time       = mpi::all_reduce(warmup_time_, world, MPI_MAX);

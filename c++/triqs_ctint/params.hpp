@@ -72,14 +72,15 @@ namespace triqs_ctint {
     /// Number of QMC cycles.
     int n_cycles;
 
-    /// Length of a single QMC cycle (-1: automatically determined from the autocorrelation time).
+    /// Moves per measurement (one QMC cycle). -1: chosen by the solver (length_cycle_used). Cycles of one move after the
+    /// warmup give tau, the autocorrelation time in moves of the perturbation order and the densities; the first
+    /// twentieth of n_cycles, half at about tau and half at 2 tau moves per cycle, gives the time of a move and the
+    /// fixed time of a cycle (the measurements); the rest runs at the L >= 1 that minimises the time per independent
+    /// measurement, (L t_move + t_fixed) coth(L / (2 tau)), the same on every rank (TRIQS mc_generic).
     int length_cycle = -1;
 
-    /// Maximum allowed length_cycle when auto-determined (safety cap).
+    /// Largest length_cycle the solver may choose (length_cycle = -1).
     int max_length_cycle = 5000;
-
-    /// Target autocorrelation time in units of length_cycle (used when length_cycle=-1).
-    double target_auto_corr_time = 2.0;
 
     /// Number of cycles for thermalization (-1: automatic convergence detection).
     int n_warmup_cycles = -1;
