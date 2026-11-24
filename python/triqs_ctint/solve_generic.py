@@ -6,14 +6,14 @@ Delta_iw and h_loc0 (hybridization + one-body Hamiltonian) as input,
 consistent with the cthyb and ctseg generic interfaces.
 """
 
+import numpy as np
 import triqs.utility.mpi as mpi
 
-from triqs.gfs import (
-    MeshDLRImFreq, MeshImFreq,
-    iOmega_n,
-)
+from triqs.gfs import iOmega_n
 from triqs.gfs.tools import inverse
-from triqs.solver_utils import SolverResults, make_gf_dlr_imfreq
+from triqs.operators import Operator
+from triqs.operators.util.extractors import block_matrix_from_op
+from triqs.solver_utils import SolverResults, dlr_inputs
 
 from triqs_ctint import Solver
 
@@ -27,7 +27,7 @@ _CONSTR_PARAM_NAMES = {
 
 
 def _build_G0_iw(Delta_iw, h_loc0):
-    """Compute G0_iw = (iw - h_loc0 - Delta_iw)^{-1} block by block."""
+    """Compute G0_iw = (iw - h_loc0 - Delta_iw)^{-1} block by block, on the mesh of Delta_iw."""
     G0_iw = Delta_iw.copy()
     for ibl, (bl, gf) in enumerate(G0_iw):
         gf << inverse(iOmega_n - h_loc0[ibl] - Delta_iw[bl])
@@ -45,9 +45,11 @@ def solve_generic(
     Parameters
     ----------
     Delta_iw : BlockGf
-        Hybridization function on MeshImFreq or MeshDLRImFreq.
-    h_loc0 : list of np.ndarray
-        One-body Hamiltonian as per-block matrices.
+        Hybridization function on MeshDLRImFreq, or on MeshImFreq, which triqs.solver_utils.dlr_inputs takes to a DLR
+        of dlr_wmax and dlr_eps (dlr_wmax unset: the smallest that reproduces it), raising when none does. G0 is built
+        on that DLR mesh, from which CT-HYB and CT-SEG sample Delta(tau): every solver sees the same Delta.
+    h_loc0 : Operator | list of np.ndarray
+        One-body Hamiltonian, as a many-body operator or per-block matrices.
     h_int : Operator
         Interaction Hamiltonian.
     **solver_params
@@ -71,22 +73,11 @@ def solve_generic(
     # Extract beta
     beta = params.pop('beta', mesh.beta)
 
-    # Build G0_iw on the input mesh
-    G0_iw = _build_G0_iw(Delta_iw, h_loc0)
-
-    # If input is on MeshImFreq, project to DLR
-    if isinstance(mesh, MeshImFreq):
-        dlr_wmax = params.get('dlr_wmax')
-        dlr_eps = params.get('dlr_eps', 1e-10)
-        if dlr_wmax is None:
-            raise ValueError("dlr_wmax must be provided when Delta_iw is on MeshImFreq")
-        G0_iw, _ = make_gf_dlr_imfreq(G0_iw, w_max=dlr_wmax, eps=dlr_eps)
-    elif isinstance(mesh, MeshDLRImFreq):
-        # Extract DLR parameters from mesh if not provided
-        params.setdefault('dlr_wmax', mesh.w_max)
-        params.setdefault('dlr_eps', mesh.eps)
-    else:
-        raise NotImplementedError(f"Unsupported mesh type: {type(mesh)}")
+    Delta_iw, _ = dlr_inputs(Delta_iw, None, params.get('dlr_wmax'), params.get('dlr_eps', 1e-10))
+    params['dlr_wmax'], params['dlr_eps'] = Delta_iw.mesh.w_max, Delta_iw.mesh.eps
+    if isinstance(h_loc0, Operator):
+        h_loc0 = block_matrix_from_op(h_loc0, gf_struct)
+    G0_iw = _build_G0_iw(Delta_iw, [np.asarray(m) for m in h_loc0])
 
     # Split into constructor and solve parameters
     constr_params = {'beta': beta, 'gf_struct': gf_struct}
