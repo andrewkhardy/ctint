@@ -98,7 +98,8 @@ def solve_generic(
     S.solve(**solve_kw)
 
     # Build results
-    # Full Sigma = Sigma_dyn + Sigma_hartree
+    # Full Sigma = Sigma_dyn + Sigma_hartree on the DLR nodes: node values only, its constant has no DLR and a DLR fit
+    # of it rings (+-0.15 at n >= 9, benchmarks 11-28). Fit Sigma_dynamic (decaying) and add Sigma_HartreeFock instead.
     Sigma_iw = S.Sigma_dyn_iw.copy()
     if S.Sigma_hartree is not None:
         for ibl, (bl, gf) in enumerate(Sigma_iw):

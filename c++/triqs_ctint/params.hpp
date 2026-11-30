@@ -73,7 +73,7 @@ namespace triqs_ctint {
     int n_cycles;
 
     /// Moves per measurement (one QMC cycle). -1: chosen by the solver (length_cycle_used). Cycles of one move after the
-    /// warmup give tau, the autocorrelation time in moves of the perturbation order and the densities; the first
+    /// warmup give tau, the autocorrelation time in moves of the M(i w_0) estimator (Re, Im of every element); the first
     /// twentieth of n_cycles, half at about tau and half at 2 tau moves per cycle, gives the time of a move and the
     /// fixed time of a cycle (the measurements); the rest runs at the L >= 1 that minimises the time per independent
     /// measurement, (L t_move + t_fixed) coth(L / (2 tau)), the same on every rank (TRIQS mc_generic).

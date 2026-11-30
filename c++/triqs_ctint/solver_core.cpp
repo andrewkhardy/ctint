@@ -7,6 +7,8 @@
 #include "./measures.hpp"
 
 #include <chrono>
+#include <cmath>
+#include <complex>
 #include "./moves/insert.hpp"
 #include "./moves/remove.hpp"
 #include "./moves/spinflip.hpp"
@@ -197,26 +199,38 @@ namespace triqs_ctint {
     container_set::operator=(container_set{});
     warmup_cycles_done = warmup_cycles_done_;
 
-    // Automatic length_cycle: cycles of one move give tau, the largest autocorrelation time in moves of the
-    // perturbation order and of each orbital's sign-weighted density (mc_generic::measure_autocorrelation); the
-    // accumulation then chooses the cycle length from it (mc_generic::accumulate_auto_cycle)
+    // Automatic length_cycle: cycles of one move give tau, the largest autocorrelation time in moves
+    // (mc_generic::measure_autocorrelation) of what G measures: Re and Im of every element of the M(i w_0) estimator,
+    // s M_ab e^{i w_0 dtau} summed over the det as in M_iw (equal-time pairs, the Hartree part, with phase 1). Every
+    // pair a, b of a block: with general vertices or an off-diagonal G0, G_aa(i w_0) mixes all of M's block. The
+    // perturbation order decorrelates far slower and gave cycles too long (as in cthyb aff2976, ctseg 46e8451). The
+    // accumulation then chooses the cycle length from tau (mc_generic::accumulate_auto_cycle)
     int effective_length_cycle = params.length_cycle;
     bool auto_length_cycle     = (params.length_cycle < 0);
     if (auto_length_cycle) {
       report(3) << "\nMeasuring the autocorrelation time ..." << std::endl;
       mc.set_verbosity(0);
+      double const w0 = M_PI / params.beta;
+      std::vector<nda::array<std::complex<double>, 2>> m_iw0;
+      for (int bl : range(params.n_blocks())) m_iw0.emplace_back(params.gf_struct[bl].second, params.gf_struct[bl].second);
       auto observables = [&](std::vector<double> &x) {
-        x.assign(1, double(qmc_config.perturbation_order()));
+        x.clear();
+        auto const sign = std::complex<double>(mc.get_sign());
         for (int bl : range(params.n_blocks())) {
-          int const n = params.gf_struct[bl].second;
-          nda::array<c_t, 1> cs(n);
-          nda::array<cdag_t, 1> cdags(n);
-          for (int a = 0; a < n; ++a) {
-            cs(a)    = c_t{tau_t::zero(), a};
-            cdags(a) = cdag_t{tau_t::epsilon(), a};
+          auto &m = m_iw0[bl];
+          m()     = 0;
+          foreach (qmc_config.dets[bl], [&](c_t const &c, cdag_t const &cdag, auto const &Minv) {
+            if (c.tau == cdag.tau)
+              m(cdag.u, c.u) += std::complex<double>(Minv);
+            else {
+              auto [s, dtau] = cyclic_difference(cdag.tau, c.tau);
+              m(cdag.u, c.u) += double(s) * std::complex<double>(Minv) * std::polar(1.0, w0 * double(dtau));
+            }
+          });
+          for (auto z : m) {
+            x.push_back(std::real(sign * z));
+            x.push_back(std::imag(sign * z));
           }
-          auto ratios = qmc_config.dets[bl].insert_ratios(0, 0, cs, cdags);
-          for (int a = 0; a < n; ++a) x.push_back(std::real(mc.get_sign() * ratios(a)));
         }
       };
       constexpr long n_series = 100000;
@@ -246,7 +260,7 @@ namespace triqs_ctint {
     if (params.measure_average_k)
       mc.add_measure(measures::average_k{params, qmc_config, &result_set()}, "perturbation order measure", /* enable_timer */ true,
                      /* report */ true);
-    mc.add_measure(measures::densities{params, qmc_config, &result_set()}, "densities measure"); // always active for auto-correlation time
+    mc.add_measure(measures::densities{params, qmc_config, &result_set()}, "densities measure"); // always: the densities output
     if (params.measure_sign_only) {
       report(3) << "You selected Sign only mode" << std::endl;
     } else {
