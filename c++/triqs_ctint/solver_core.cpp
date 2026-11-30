@@ -12,11 +12,16 @@
 #include "./moves/insert.hpp"
 #include "./moves/remove.hpp"
 #include "./moves/spinflip.hpp"
+#include "./moves/submatrix.hpp"
 #include "./post_process.hpp"
 #include "./qmc_config.hpp"
+#include "./lazy_det_operation.hpp"
 #include "./vertex_factories.hpp"
 
 namespace triqs_ctint {
+
+  // initial_configuration / last_configuration store tau in units of beta / (2^32 - 1) (module docs in solve)
+  constexpr std::uint64_t tau32_max = 0xFFFFFFFFull, tau32_to_tau = 0x100000001ull; // (2^64 - 1) / (2^32 - 1)
 
   solver_core::solver_core(constr_params_t const &p) : constr_params(p) {
 
@@ -73,11 +78,20 @@ namespace triqs_ctint {
     prepare_G0_shift_iw(params);
 
     // --- Calculate G0_shift_tau from G0_shift_iw via DLR
-    auto G0_shift_dlr = make_gf_dlr(G0_shift_iw);
+    auto G0_shift_dlr   = make_gf_dlr(G0_shift_iw);
+    auto G0_shift_tau_c = make_gf_imtime(G0_shift_dlr, params.n_tau);
 #ifdef GTAU_IS_COMPLEX
-    G0_shift_tau = make_gf_imtime(G0_shift_dlr, params.n_tau);
+    G0_shift_tau = G0_shift_tau_c;
 #else
-    G0_shift_tau = real(make_gf_imtime(G0_shift_dlr, params.n_tau));
+    // A real build samples with Re G0(tau) only: refuse a complex G0 (spin-orbit coupling, complex hoppings) instead of
+    // silently solving another model
+    for (auto bl : range(G0_shift_tau_c.size())) {
+      double max_imag = max_element(abs(imag(G0_shift_tau_c[bl].data())));
+      if (max_imag > 100 * params.dlr_eps)
+        TRIQS_RUNTIME_ERROR << "G0(tau) of block " << G0_shift_tau_c.block_names()[bl] << " is complex (max |Im G0(tau)| = " << max_imag
+                            << "), but triqs_ctint was built for a real G0(tau): rebuild it with -DGTAU_IS_COMPLEX=ON";
+    }
+    G0_shift_tau = real(G0_shift_tau_c);
 #endif
 
     // Reset the containers
@@ -100,17 +114,80 @@ namespace triqs_ctint {
     std::sort(params.insertion_types.begin(), params.insertion_types.end());
     std::ignore = std::unique(params.insertion_types.begin(), params.insertion_types.end());
 
+    // The insertion types done by the submatrix batches: the single ones, and with submatrix_multi all of them
+    std::vector<int> batch_types;
+    if (params.use_submatrix)
+      for (int num_insert : params.insertion_types)
+        if ((num_insert == 1 or params.submatrix_multi) and std::find(batch_types.begin(), batch_types.end(), num_insert) == batch_types.end())
+          batch_types.push_back(num_insert);
+
+    int n_dense_types = 0; // insertion types left to the dense insert and remove moves
     for (auto &&num_insert : params.insertion_types) {
+      if (std::find(batch_types.begin(), batch_types.end(), num_insert) != batch_types.end()) continue; // done by the batches below
+      ++n_dense_types;
       mc.add_move(moves::insert{&qmc_config, vertex_factories, rng, num_insert, params.max_order}, "insert " + std::to_string(num_insert));
       mc.add_move(moves::remove{&qmc_config, vertex_factories, rng, num_insert, params.max_order}, "remove " + std::to_string(num_insert));
+    }
+    if (not batch_types.empty()) {
+      TRIQS_ASSERT2(params.submatrix_size > 0, "ERROR: submatrix_size must be positive.");
+      // weight 2 n_types / submatrix_size: as many insertion and removal steps of each type per weight as the 2 n_types
+      // moves (weight 1 each) it replaces
+      mc.add_move(moves::submatrix{&qmc_config, vertex_factories, rng, params.submatrix_size, params.max_order, batch_types}, "submatrix",
+                  2.0 * double(batch_types.size()) / params.submatrix_size);
     }
     if (params.use_auxiliary_spin_flip) {
       TRIQS_ASSERT2(params.n_s == 2, "ERROR: Auxiliary spin-flip move requires n_s = 2.");
       mc.add_move(moves::spinflip{&qmc_config, vertex_factories, rng, /* n_spinflips */ 1, params.max_order}, "auxiliary spin-flip");
     }
 
+    // A cycle makes length_cycle elementary steps on average, as without use_submatrix: a batch (weight w_b =
+    // 2 T_b / K, K steps) and the other moves (total weight W_o, one step each) make e = (2 T_b + W_o) / (w_b + W_o)
+    // steps per move of mc_generic, so a cycle is length_cycle / e moves (at least one)
+    // (an explicit length_cycle only: the automatic one is measured in moves)
+    long length_cycle = params.length_cycle;
+    if (not batch_types.empty() and params.length_cycle >= 0) {
+      double T_b = batch_types.size(), K = params.submatrix_size;
+      double W_o = 2.0 * n_dense_types + (params.use_auxiliary_spin_flip ? 1 : 0);
+      double e   = (2 * T_b + W_o) / (2 * T_b / K + W_o);
+      length_cycle = std::max(1l, std::lround(params.length_cycle / e));
+      report(3) << "use_submatrix: " << length_cycle << " moves per cycle, " << e << " elementary steps per move on average ("
+                << params.length_cycle << " steps per cycle)\n";
+    }
+
+    // The starting configuration (initial_configuration): the static vertices of an earlier solve, rebuilt one by one with
+    // this solve's G0 and alpha; the chain then starts at the sign of the product of their weights
+    mc_weight_t initial_sign = 1;
+    if (not params.initial_configuration.empty()) {
+      TRIQS_ASSERT2(params.initial_configuration.size() % 3 == 0, "ERROR: initial_configuration holds triples (vertex_label, tau, s).");
+      // tau in units of beta / (2^32 - 1), the tau_t of TRIQS 3.x ctint builds, so that configurations pass between both:
+      // here tau_t counts beta / (2^64 - 1), and 2^64 - 1 = (2^32 - 1) (2^32 + 1) makes the conversion exact
+      auto [indices, amplitudes] = static_vertex_data(params);
+      lazy_det_operation_t lazy_op(&qmc_config.dets);
+      for (size_t i = 0; i < params.initial_configuration.size(); i += 3) {
+        long label = params.initial_configuration[i], n = params.initial_configuration[i + 1], s = params.initial_configuration[i + 2];
+        TRIQS_ASSERT2(label >= 0 and label < long(indices.size()) and s >= 0 and s < params.n_s and n >= 0 and n <= long(tau32_max),
+                      "ERROR: initial_configuration holds a vertex that is not a static vertex of this h_int and n_s.");
+        if (params.max_order >= 0 and qmc_config.perturbation_order() >= params.max_order) break;
+        vertex_t v = make_static_vertex(params, indices, amplitudes, int(label), tau_t{std::uint64_t(n) * tau32_to_tau}, int(s));
+        lazy_op << v;
+        auto ratio = lazy_op.execute_try_insert();
+        if (std::isfinite(std::abs(ratio)) and std::abs(ratio) > 1e-12) {
+          for (auto &d : qmc_config.dets) d.complete_operation();
+          mc_weight_t w = mc_weight_t(ratio) * mc_weight_t(v.amplitude);
+          initial_sign *= w / std::abs(w);
+          qmc_config.vertex_lst.push_back(v);
+          ++n_initial_restored;
+        } else {
+          for (auto &d : qmc_config.dets) d.reject_last_try();
+          ++n_initial_skipped;
+        }
+      }
+      report(3) << "initial_configuration: " << n_initial_restored << " vertices rebuilt, " << n_initial_skipped << " left out, sign "
+                << initial_sign << "\n";
+    }
+
     // Determine cycle length for warmup phase
-    int warmup_cycle_length = (params.length_cycle >= 0) ? params.length_cycle : 100;
+    int warmup_cycle_length = (params.length_cycle >= 0) ? int(length_cycle) : 100;
     bool auto_warmup        = (params.n_warmup_cycles < 0);
 
     // Warmup
@@ -174,6 +251,7 @@ namespace triqs_ctint {
       rp.stop_callback       = stop_cb;
       rp.after_cycle_duty    = after_duty;
       rp.comm                = world;
+      if (not params.initial_configuration.empty()) rp.initial_sign = initial_sign;
       rp.enable_measures     = false;
       rp.propagate_exception = params.rethrow_exception;
       mc.run(rp);
@@ -190,14 +268,27 @@ namespace triqs_ctint {
       mc.add_measure(measures::average_sign{params, qmc_config, &result_set()}, "sign measure", /* enable_timer */ true, /* report */ true);
       mc.add_measure(measures::average_k{params, qmc_config, &result_set()}, "perturbation order measure", /* enable_timer */ true, /* report */ true);
       // Fixed warmup: user-specified number of cycles
-      mc.run(params.n_warmup_cycles, warmup_cycle_length, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+      if (params.initial_configuration.empty())
+        mc.run(params.n_warmup_cycles, warmup_cycle_length, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+      else { // as the call above, with the sign of the rebuilt configuration
+        typename decltype(mc)::run_param_t rp;
+        rp.ncycles             = params.n_warmup_cycles;
+        rp.cycle_length        = warmup_cycle_length;
+        rp.stop_callback       = triqs::utility::clock_callback(params.max_time);
+        rp.initial_sign        = initial_sign;
+        rp.comm                = world;
+        rp.propagate_exception = params.rethrow_exception;
+        mc.run(rp);
+      }
       mc.clear_measures();
     }
     auto warmup_cycles_done_ = mc.get_current_cycle_number();
+    auto restored_ = n_initial_restored, skipped_ = n_initial_skipped;
     double warmup_time_      = mc.get_accumulation_time();
 
     container_set::operator=(container_set{});
     warmup_cycles_done = warmup_cycles_done_;
+    n_initial_restored = restored_, n_initial_skipped = skipped_;
 
     // Automatic length_cycle: cycles of one move give tau, the largest autocorrelation time in moves
     // (mc_generic::measure_autocorrelation) of what G measures: Re and Im of every element of the M(i w_0) estimator,
@@ -205,7 +296,7 @@ namespace triqs_ctint {
     // pair a, b of a block: with general vertices or an off-diagonal G0, G_aa(i w_0) mixes all of M's block. The
     // perturbation order decorrelates far slower and gave cycles too long (as in cthyb aff2976, ctseg 46e8451). The
     // accumulation then chooses the cycle length from tau (mc_generic::accumulate_auto_cycle)
-    int effective_length_cycle = params.length_cycle;
+    int effective_length_cycle = int(length_cycle);
     bool auto_length_cycle     = (params.length_cycle < 0);
     if (auto_length_cycle) {
       report(3) << "\nMeasuring the autocorrelation time ..." << std::endl;
@@ -300,6 +391,14 @@ namespace triqs_ctint {
                 << cl.measure_moves << " moves\n";
     }
     double accumulation_time_ = mc.get_accumulation_time();
+
+    // The configuration of this rank, for the initial_configuration of a later solve (static vertices only)
+    {
+      long n_static = std::distance(params.h_int.begin(), params.h_int.end());
+      last_configuration.clear();
+      for (auto const &v : qmc_config.vertex_lst)
+        if (v.vertex_label < n_static) last_configuration.insert(last_configuration.end(), {long(v.vertex_label), long(std::min(tau32_max, v.tau1.get_n() / tau32_to_tau + (v.tau1.get_n() % tau32_to_tau > tau32_to_tau / 2))), long(v.s)});
+    }
     mc.collect_results(world);
     warmup_time       = mpi::all_reduce(warmup_time_, world, MPI_MAX);
     accumulation_time = mpi::all_reduce(accumulation_time_, world, MPI_MAX);

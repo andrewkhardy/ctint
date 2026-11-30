@@ -38,7 +38,14 @@ namespace triqs_ctint {
     /// The length_cycle value used during accumulation (after auto-determination)
     int length_cycle_used = 0;
 
-    /// Warmup time in seconds
+    /// The configuration at the end of the accumulation on this MPI rank (not reduced over the ranks), in the format
+    /// of solve_params_t::initial_configuration: flat triples (vertex_label, tau, s) of its static vertices.
+    std::vector<long> last_configuration;
+
+    /// Vertices of initial_configuration rebuilt at the start of the solve on this rank, and those left out.
+    long n_initial_restored = 0, n_initial_skipped = 0;
+
+    /// Warmup time in seconds.
     double warmup_time;
 
     /// Accumulation time in seconds
@@ -213,6 +220,7 @@ namespace triqs_ctint {
       h5_write(grp, "auto_corr_time", c.auto_corr_time);
       h5_write(grp, "warmup_cycles_done", c.warmup_cycles_done);
       h5_write(grp, "length_cycle_used", c.length_cycle_used);
+      h5_write(grp, "last_configuration", c.last_configuration);
       h5_write(grp, "warmup_time", c.warmup_time);
       h5_write(grp, "accumulation_time", c.accumulation_time);
       h5_write(grp, "histogram", c.histogram);
@@ -280,6 +288,7 @@ namespace triqs_ctint {
       h5::try_read(grp, "auto_corr_time", c.auto_corr_time);
       h5::try_read(grp, "warmup_cycles_done", c.warmup_cycles_done);
       h5::try_read(grp, "length_cycle_used", c.length_cycle_used);
+      h5::try_read(grp, "last_configuration", c.last_configuration);
       h5::try_read(grp, "warmup_time", c.warmup_time);
       h5::try_read(grp, "accumulation_time", c.accumulation_time);
       h5_read(grp, "histogram", c.histogram);

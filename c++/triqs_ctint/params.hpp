@@ -101,6 +101,29 @@ namespace triqs_ctint {
     /// Types of insertions to use.
     std::vector<int> insertion_types = {};
 
+    /// Replace the single insertions and removals by batches of them with submatrix updates of the determinants (for
+    /// density-density vertices with their two pairs in two different blocks, as U n_up n_dn). With submatrix_multi,
+    /// the batches also make the double (and higher) insertions and removals of insertion_types. One batch counts as
+    /// one move of mc_generic; it is proposed with weight 2 n_types / submatrix_size against 1 for each other move
+    /// (n_types the number of insertion types it makes), as many steps per weight as the moves it replaces, and the
+    /// solver makes fewer moves per cycle so that a cycle is still length_cycle elementary steps on average.
+    bool use_submatrix = false;
+
+    /// Number of insertion and removal steps in one submatrix batch.
+    int submatrix_size = 32;
+
+    /// With use_submatrix: the batches make every insertion type (the double insertions and removals too), not only
+    /// the single ones; false keeps the dense double moves.
+    bool submatrix_multi = true;
+
+    /// The configuration the Markov chain starts from, as solver_core::last_configuration of an earlier solve: the
+    /// static vertices (terms of h_int) as flat triples (vertex_label, tau, s), tau the position on the fine time grid
+    /// of tau_t (beta n / n_max, so independent of beta). The determinants are rebuilt with this solve's G0 and alpha,
+    /// a vertex whose insertion has a vanishing or non-finite determinant ratio is left out, and the chain starts at
+    /// the sign of the rebuilt configuration. Any start is a valid one: only the warmup it needs changes. Each MPI
+    /// rank passes its own. Empty: start from the empty configuration.
+    std::vector<long> initial_configuration = {};
+
     /// Use auxiliary spin-flip insertion (requires \f$ n_s = 2 \f$)?
     bool use_auxiliary_spin_flip = false;
 

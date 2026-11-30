@@ -8,6 +8,34 @@
 
 namespace triqs_ctint {
 
+  std::pair<std::vector<vertex_idx_t>, std::vector<U_scalar_t>> static_vertex_data(params_t const &params) {
+    std::vector<vertex_idx_t> indices;
+    std::vector<U_scalar_t> amplitudes;
+
+    // Loop over the interaction hamiltonian and insert the corresponding indices/amplitiudes into the lists for the factory
+    for (auto const &term : params.h_int) {
+      amplitudes.push_back(-U_scalar_t(term.coef));
+      auto const &m = term.monomial;
+      if (m.size() != 4 or !(m[0].dagger and m[1].dagger and !m[2].dagger and !m[3].dagger))
+        TRIQS_RUNTIME_ERROR << " Monimial in h_int is not of the form c^+ c^+ c c \n";
+      // Careful: h_int monomials automatically ordered as c^+_0 c^+_1 c_2 c_3
+      auto [bl_cdag_0, idx_cdag_0] = get_int_indices(m[0], params.gf_struct);
+      auto [bl_cdag_1, idx_cdag_1] = get_int_indices(m[1], params.gf_struct);
+      auto [bl_c_1, idx_c_1]       = get_int_indices(m[2], params.gf_struct);
+      auto [bl_c_0, idx_c_0]       = get_int_indices(m[3], params.gf_struct);
+
+      indices.push_back({bl_cdag_0, idx_cdag_0, bl_c_0, idx_c_0, bl_cdag_1, idx_cdag_1, bl_c_1, idx_c_1});
+    }
+
+    return {indices, amplitudes};
+  }
+
+  vertex_t make_static_vertex(params_t const &params, std::vector<vertex_idx_t> const &indices, std::vector<U_scalar_t> const &amplitudes,
+                              int label, tau_t tau, int s) {
+    double prop_proba = 1.0 / (params.beta * indices.size() * params.n_s);
+    return vertex_t{indices[label], tau, tau, tau, tau, amplitudes[label] / params.n_s, prop_proba, label, s};
+  }
+
   std::vector<vertex_factory_t> make_vertex_factories(params_t const &params, triqs::mc_tools::random_generator &rng,
                                                       std::optional<block2_gf_const_view<mesh::dlr_imfreq, matrix_valued>> D0_iw,
                                                       std::optional<gf_const_view<mesh::dlr_imfreq, matrix_valued>> Jperp_iw) {
@@ -16,23 +44,7 @@ namespace triqs_ctint {
 
     // ------------ Create Vertex Factory for Static Interactions --------------
     {
-      std::vector<vertex_idx_t> indices;
-      std::vector<U_scalar_t> amplitudes;
-
-      // Loop over the interaction hamiltonian and insert the corresponding indices/amplitiudes into the lists for the factory
-      for (auto const &term : params.h_int) {
-        amplitudes.push_back(-U_scalar_t(term.coef));
-        auto const &m = term.monomial;
-        if (m.size() != 4 or !(m[0].dagger and m[1].dagger and !m[2].dagger and !m[3].dagger))
-          TRIQS_RUNTIME_ERROR << " Monimial in h_int is not of the form c^+ c^+ c c \n";
-        // Careful: h_int monomials automatically ordered as c^+_0 c^+_1 c_2 c_3
-        auto [bl_cdag_0, idx_cdag_0] = get_int_indices(m[0], params.gf_struct);
-        auto [bl_cdag_1, idx_cdag_1] = get_int_indices(m[1], params.gf_struct);
-        auto [bl_c_1, idx_c_1]       = get_int_indices(m[2], params.gf_struct);
-        auto [bl_c_0, idx_c_0]       = get_int_indices(m[3], params.gf_struct);
-
-        indices.push_back({bl_cdag_0, idx_cdag_0, bl_c_0, idx_c_0, bl_cdag_1, idx_cdag_1, bl_c_1, idx_c_1});
-      }
+      auto [indices, amplitudes] = static_vertex_data(params);
 
       if (indices.size() > 0) {
         // Construct the factory and insert into list
