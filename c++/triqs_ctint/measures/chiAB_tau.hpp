@@ -6,6 +6,7 @@
 #pragma once
 #include "../qmc_config.hpp"
 #include "../container_set.hpp"
+#include "./chiAB_common.hpp"
 
 namespace triqs_ctint::measures {
 
@@ -19,7 +20,7 @@ namespace triqs_ctint::measures {
     /// Accumulate M_tau using binning
     void accumulate(mc_weight_t sign);
 
-    /// Collect results and normalize
+    /// Collect results and normalize, and the error bar chiAB_tau_error from the jackknife over the MPI ranks
     void collect_results(mpi::communicator const &comm);
 
     private:
@@ -29,11 +30,14 @@ namespace triqs_ctint::measures {
     // The Monte-Carlo configuration
     qmc_config_t &qmc_config;
 
+    // The results (for chiAB_tau_error)
+    container_set *results;
+
     // Container for the accumulation
     gf_view<imtime> chiAB_tau_;
 
     // The bosonic operator vectors
-    using op_term_t = std::tuple<dcomplex, std::pair<int, int>, std::pair<int, int>>;
+    using op_term_t = chiAB_detail::op_term_t;
     std::vector<std::vector<op_term_t>> A_vec;
     std::vector<std::vector<op_term_t>> B_vec;
 

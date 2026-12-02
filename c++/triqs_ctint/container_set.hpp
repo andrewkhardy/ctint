@@ -102,6 +102,16 @@ namespace triqs_ctint {
     /// Correlation function \f$ \chi_{AB}(\tau) \f$ in imaginary time.
     std::optional<gf<imtime>> chiAB_tau;
 
+    /// Error bar of \f$ \chi_{AB}(\tau) \f$ from the jackknife over the MPI ranks (real part: error of the real part,
+    /// imaginary part: error of the imaginary part; NaN on one rank).
+    std::optional<gf<imtime>> chiAB_tau_error;
+
+    /// Equal-time \f$ \langle A B \rangle \f$ (the \f$ \tau = 0 \f$ point of \f$ \chi_{AB} \f$), [A index, B index].
+    std::optional<nda::array<dcomplex, 2>> chiAB_eq;
+
+    /// Error bar of chiAB_eq from the jackknife over the MPI ranks, as chiAB_tau_error.
+    std::optional<nda::array<dcomplex, 2>> chiAB_eq_error;
+
     //============ Containers dependent on measured quantities
 
     /// Fourier transform of \f$ M(\tau) \f$.
@@ -234,6 +244,9 @@ namespace triqs_ctint {
       h5_write(grp, "chi2pp_tau", c.chi2pp_tau);
       h5_write(grp, "chi2ph_tau", c.chi2ph_tau);
       h5_write(grp, "chiAB_tau", c.chiAB_tau);
+      h5_write(grp, "chiAB_tau_error", c.chiAB_tau_error);
+      h5_write(grp, "chiAB_eq", c.chiAB_eq);
+      h5_write(grp, "chiAB_eq_error", c.chiAB_eq_error);
       h5_write(grp, "M_iw", c.M_iw);
       h5_write(grp, "G_iw", c.G_iw);
       h5_write(grp, "Sigma_dyn_iw", c.Sigma_dyn_iw);
@@ -300,6 +313,9 @@ namespace triqs_ctint {
       h5_read(grp, "chi2pp_tau", c.chi2pp_tau);
       h5_read(grp, "chi2ph_tau", c.chi2ph_tau);
       h5_read(grp, "chiAB_tau", c.chiAB_tau);
+      h5::try_read(grp, "chiAB_tau_error", c.chiAB_tau_error);
+      h5::try_read(grp, "chiAB_eq", c.chiAB_eq);
+      h5::try_read(grp, "chiAB_eq_error", c.chiAB_eq_error);
       h5_read(grp, "M_iw", c.M_iw);
       h5_read(grp, "G_iw", c.G_iw);
       h5::try_read(grp, "Sigma_dyn_iw", c.Sigma_dyn_iw);

@@ -211,6 +211,7 @@ static int synth_constructor_7569c250(PyObject *self, PyObject *args, PyObject *
   de("n_tau_chi2", self_c.n_tau_chi2, true);
   de("n_iw_chi2", self_c.n_iw_chi2, true);
   de("measure_chiAB_tau", self_c.measure_chiAB_tau, true);
+  de("measure_chiAB_eq", self_c.measure_chiAB_eq, true);
   de("chi_A_vec", self_c.chi_A_vec, true);
   de("chi_B_vec", self_c.chi_B_vec, true);
   de("nfft_buf_size", self_c.nfft_buf_size, true);
@@ -322,25 +323,27 @@ n_iw_chi2 : {par_43}, default=32
 
 measure_chiAB_tau : {par_44}, default=false
 
-chi_A_vec : {par_45}, default={}
+measure_chiAB_eq : {par_45}, default=false
 
-chi_B_vec : {par_46}, default={}
+chi_A_vec : {par_46}, default={}
 
-nfft_buf_size : {par_47}, default=100000
+chi_B_vec : {par_47}, default={}
 
-nfft_tol : {par_48}, default=1e-8
+nfft_buf_size : {par_48}, default=100000
 
-post_process : {par_49}, default=true
+nfft_tol : {par_49}, default=1e-8
 
-det_init_size : {par_50}, default=1000
+post_process : {par_50}, default=true
 
-det_n_operations_before_check : {par_51}, default=100
+det_init_size : {par_51}, default=1000
 
-det_precision_warning : {par_52}, default=1.e-8
+det_n_operations_before_check : {par_52}, default=100
 
-det_precision_error : {par_53}, default=1.e-5
+det_precision_warning : {par_53}, default=1.e-8
 
-det_singular_threshold : {par_54}, default=-1
+det_precision_error : {par_54}, default=1.e-5
+
+det_singular_threshold : {par_55}, default=-1
 
 )DOC",
                       "par",
@@ -388,6 +391,7 @@ det_singular_threshold : {par_54}, default=-1
                        c2py::python_typename<bool>(),
                        c2py::python_typename<int>(),
                        c2py::python_typename<int>(),
+                       c2py::python_typename<bool>(),
                        c2py::python_typename<bool>(),
                        c2py::python_typename<std::vector<triqs::operators::many_body_operator>>(),
                        c2py::python_typename<std::vector<triqs::operators::many_body_operator>>(),
@@ -466,6 +470,8 @@ constexpr auto _c2py_doc_member_b68b6df0 = R"DOC(Measure :math:`\chi^{(2)}_{ph}(
 constexpr auto _c2py_doc_member_0767a1c4 = R"DOC(Number of imaginary-time points in :math:`\chi^{(2)}`.)DOC";
 constexpr auto _c2py_doc_member_1498b1f4 = R"DOC(Number of positive Matsubara frequencies in :math:`\chi^{(2)}`.)DOC";
 constexpr auto _c2py_doc_member_0feb28f7 = R"DOC(Measure :math:`\chi_{AB}(\tau)` by insertion?)DOC";
+constexpr auto _c2py_doc_member_3f9e2ed5 =
+   R"DOC(Measure the equal-time :math:`\langle A B \rangle` (the :math:`\tau = 0` point of :math:`\chi_{AB}` alone) by insertion?)DOC";
 constexpr auto _c2py_doc_member_8962a7ef = R"DOC(List of all operators :math:`A`.)DOC";
 constexpr auto _c2py_doc_member_c2b3ca5e = R"DOC(List of all operators :math:`B`.)DOC";
 constexpr auto _c2py_doc_member_ac3bbcb0 = R"DOC(Size of the NFFT buffer.)DOC";
@@ -525,6 +531,7 @@ static PyObject *prop_get_dict_7569c250(PyObject *self, void *) {
   dic["n_tau_chi2"]                    = self_c.n_tau_chi2;
   dic["n_iw_chi2"]                     = self_c.n_iw_chi2;
   dic["measure_chiAB_tau"]             = self_c.measure_chiAB_tau;
+  dic["measure_chiAB_eq"]              = self_c.measure_chiAB_eq;
   dic["chi_A_vec"]                     = self_c.chi_A_vec;
   dic["chi_B_vec"]                     = self_c.chi_B_vec;
   dic["nfft_buf_size"]                 = self_c.nfft_buf_size;
@@ -588,6 +595,7 @@ constinit PyGetSetDef c2py::tp_getset<_c2py_cls_81f689d4>[] = {
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::n_tau_chi2, _c2py_cls_81f689d4>("n_tau_chi2", _c2py_doc_member_0767a1c4),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::n_iw_chi2, _c2py_cls_81f689d4>("n_iw_chi2", _c2py_doc_member_1498b1f4),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::measure_chiAB_tau, _c2py_cls_81f689d4>("measure_chiAB_tau", _c2py_doc_member_0feb28f7),
+   c2py::getsetdef_from_member<&_c2py_cls_81f689d4::measure_chiAB_eq, _c2py_cls_81f689d4>("measure_chiAB_eq", _c2py_doc_member_3f9e2ed5),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::chi_A_vec, _c2py_cls_81f689d4>("chi_A_vec", _c2py_doc_member_8962a7ef),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::chi_B_vec, _c2py_cls_81f689d4>("chi_B_vec", _c2py_doc_member_c2b3ca5e),
    c2py::getsetdef_from_member<&_c2py_cls_81f689d4::nfft_buf_size, _c2py_cls_81f689d4>("nfft_buf_size", _c2py_doc_member_ac3bbcb0),
@@ -709,6 +717,12 @@ constexpr auto _c2py_doc_member_4363aec5 =
 constexpr auto _c2py_doc_member_4560dadd =
    R"DOC(Correlator :math:`\chi^{(2)}_{ph}(\tau)` (particle-hole channel) in imaginary time, obtained by operator insertion.)DOC";
 constexpr auto _c2py_doc_member_5c14cdc8 = R"DOC(Correlation function :math:`\chi_{AB}(\tau)` in imaginary time.)DOC";
+constexpr auto _c2py_doc_member_740aa6c1 =
+   R"DOC(Error bar of :math:`\chi_{AB}(\tau)` from the jackknife over the MPI ranks (real part: error of the real part,
+imaginary part: error of the imaginary part; NaN on one rank).)DOC";
+constexpr auto _c2py_doc_member_e94ac130 =
+   R"DOC(Equal-time :math:`\langle A B \rangle` (the :math:`\tau = 0` point of :math:`\chi_{AB}`), [A index, B index].)DOC";
+constexpr auto _c2py_doc_member_730d7f49 = R"DOC(Error bar of chiAB_eq from the jackknife over the MPI ranks, as chiAB_tau_error.)DOC";
 constexpr auto _c2py_doc_member_ece03d34 = R"DOC(Fourier transform of :math:`M(\tau)`.)DOC";
 constexpr auto _c2py_doc_member_7379739e = R"DOC(Green's function :math:`G(i\omega)` in Matsubara frequencies.)DOC";
 constexpr auto _c2py_doc_member_1c38d004 =
@@ -804,6 +818,9 @@ constinit PyGetSetDef c2py::tp_getset<_c2py_cls_b7a6df6c>[] = {
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chi2pp_tau, _c2py_cls_b7a6df6c>("chi2pp_tau", _c2py_doc_member_4363aec5),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chi2ph_tau, _c2py_cls_b7a6df6c>("chi2ph_tau", _c2py_doc_member_4560dadd),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chiAB_tau, _c2py_cls_b7a6df6c>("chiAB_tau", _c2py_doc_member_5c14cdc8),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chiAB_tau_error, _c2py_cls_b7a6df6c>("chiAB_tau_error", _c2py_doc_member_740aa6c1),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chiAB_eq, _c2py_cls_b7a6df6c>("chiAB_eq", _c2py_doc_member_e94ac130),
+   c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::chiAB_eq_error, _c2py_cls_b7a6df6c>("chiAB_eq_error", _c2py_doc_member_730d7f49),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::M_iw, _c2py_cls_b7a6df6c>("M_iw", _c2py_doc_member_ece03d34),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::G_iw, _c2py_cls_b7a6df6c>("G_iw", _c2py_doc_member_7379739e),
    c2py::getsetdef_from_member<&_c2py_cls_b7a6df6c::Sigma_dyn_iw, _c2py_cls_b7a6df6c>("Sigma_dyn_iw", _c2py_doc_member_1c38d004),

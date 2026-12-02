@@ -193,6 +193,8 @@ namespace triqs_ctint {
 
     /// Measure \f$ \chi_{AB}(\tau) \f$ by insertion?
     bool measure_chiAB_tau = false;
+    /// Measure the equal-time \f$ \langle A B \rangle \f$ (the \f$ \tau = 0 \f$ point of \f$ \chi_{AB} \f$ alone) by insertion?
+    bool measure_chiAB_eq = false;
     /// List of all operators \f$ A \f$.
     std::vector<many_body_operator> chi_A_vec = {};
     /// List of all operators \f$ B \f$.

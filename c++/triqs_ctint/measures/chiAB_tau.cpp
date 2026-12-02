@@ -11,7 +11,7 @@ using namespace triqs::utility;
 namespace triqs_ctint::measures {
 
   chiAB_tau::chiAB_tau(params_t const &params_, qmc_config_t &qmc_config_, container_set *results)
-     : params(params_), qmc_config(qmc_config_), tau_mesh{params_.beta, Boson, params_.n_tau_chi2} {
+     : params(params_), qmc_config(qmc_config_), results(results), tau_mesh{params_.beta, Boson, params_.n_tau_chi2} {
 
     if (params.chi_A_vec.size() == 0 or params.chi_B_vec.size() == 0)
       TRIQS_RUNTIME_ERROR << " Empty operator vector detected in chiAB measurement \n";
@@ -30,30 +30,9 @@ namespace triqs_ctint::measures {
     Z += sign;
 
     for (auto [j, B] : enumerate(B_vec))
-      for (auto &[coef_B, bl_pair_B, idx_pair_B] : B) {
-
-        auto [idx_cdag_B, idx_c_B] = idx_pair_B;
-        auto cdag_B                = cdag_t{tau_t::get_zero_plus(), idx_cdag_B};
-        auto c_B                   = c_t{tau_t::get_zero(), idx_c_B};
-        auto [bl_cdag_B, bl_c_B]   = bl_pair_B;
-
+      for (auto &term_B : B)
         for (auto [i, A] : enumerate(A_vec))
-          for (auto &[coef_A, bl_pair_A, idx_pair_A] : A) {
-
-            auto [idx_cdag_A, idx_c_A] = idx_pair_A;
-            auto cdag_A                = cdag_t{tau_t::get_zero_plus(), idx_cdag_A};
-            auto c_A                   = c_t{tau_t::get_zero(), idx_c_A};
-            auto [bl_cdag_A, bl_c_A]   = bl_pair_A;
-
-            // Determine the block order in the quartet of operators
-            bool is_AABB = (bl_cdag_A == bl_c_A && bl_cdag_B == bl_c_B);
-            bool is_ABAB = (bl_cdag_A == bl_c_B && bl_cdag_B == bl_c_A);
-            bool is_AAAA = is_AABB && is_ABAB;
-
-            // Define the determinants to operate on
-            auto &det_1 = qmc_config.dets[bl_cdag_A];
-            auto &det_2 = is_AABB ? qmc_config.dets[bl_cdag_B] : qmc_config.dets[bl_c_A];
-
+          for (auto &term_A : A)
             for (auto tau : tau_mesh) {
               auto tau_point  = make_tau_t(double(tau));
               auto taup_point = tau_point;
@@ -67,26 +46,16 @@ namespace triqs_ctint::measures {
                 taup_point = tau_t::get_beta_minus_minus();
               }
 
-              cdag_A.tau = tau_point;
-              c_A.tau    = taup_point;
-
-              // TODO Extend for measurement of pairing response functions
-              if (is_AAAA)
-                chiAB_tau_[tau](i, j) += coef_A * coef_B * sign * det_1.try_insert2(0, 1, 0, 1, c_A, c_B, cdag_A, cdag_B);
-              else if (is_AABB)
-                chiAB_tau_[tau](i, j) += coef_A * coef_B * sign * det_1.try_insert(0, 0, c_A, cdag_A) * det_2.try_insert(0, 0, c_B, cdag_B);
-              else if (is_ABAB) // In this case we have to swap c_A and c_B, which leads to a minus sign
-                chiAB_tau_[tau](i, j) -= coef_A * coef_B * sign * det_1.try_insert(0, 0, c_B, cdag_A) * det_2.try_insert(0, 0, c_A, cdag_B);
-              // Note: All other block combinations vanish
-
-              det_1.reject_last_try();
-              det_2.reject_last_try();
+              chiAB_tau_[tau](i, j) += sign * chiAB_detail::insert_AB(qmc_config, term_A, term_B, tau_point, taup_point);
             }
-          }
-      }
   }
 
   void chiAB_tau::collect_results(mpi::communicator const &comm) {
+    // The error bar from the jackknife over the ranks, from the sums of this rank (chiAB_detail::rank_jackknife_error)
+    auto N_local = nda::array<dcomplex, 3>(chiAB_tau_.data());
+    results->chiAB_tau_error = gf<imtime>{tau_mesh, make_shape(A_vec.size(), B_vec.size())};
+    results->chiAB_tau_error.value().data() = chiAB_detail::rank_jackknife_error(N_local, dcomplex(Z), comm);
+
     // Collect results and normalize
     Z          = mpi::all_reduce(Z, comm);
     chiAB_tau_ = mpi::all_reduce(chiAB_tau_, comm);
