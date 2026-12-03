@@ -42,13 +42,12 @@ namespace triqs_ctint {
     using base::N;
     using base::n_opts;
     using base::n_opts_max_before_check;
-    using base::precision_error;
-    using base::precision_warning;
     using base::row_num;
     using base::col_num;
     using base::sign;
     using base::x_values;
     using base::y_values;
+    using base::parity;
 
     public:
     using typename base::matrix_type;
@@ -251,7 +250,7 @@ namespace triqs_ctint {
       sign = parity(row_num) * parity(col_num);
 
       n_opts += s;
-      if (n_opts > n_opts_max_before_check) check();
+      if (n_opts > n_opts_max_before_check) base::check_mat_inv();
       S.clear();
       K = 0;
     }
@@ -282,25 +281,6 @@ namespace triqs_ctint {
           count = step;
       }
       return first;
-    }
-
-    // parity of a permutation of 0, ..., n - 1 (every caller passes one: rows/columns of the batch matrix, row_num,
-    // col_num), from its cycles in O(n); no sort
-    static int parity(std::vector<long> const &perm) {
-      long n = long(perm.size());
-      for (long v : perm) TRIQS_ASSERT(v >= 0 and v < n);
-      std::vector<char> seen(n, 0);
-      int par = 1;
-      for (long k = 0; k < n; ++k) {
-        if (seen[k]) continue;
-        long len = 0;
-        for (long l = k; not seen[l]; l = perm[l]) {
-          seen[l] = true;
-          ++len;
-        }
-        if (len % 2 == 0) par = -par;
-      }
-      return par;
     }
 
     static value_type small_det(matrix_type const &M) {
@@ -334,27 +314,6 @@ namespace triqs_ctint {
         if (q >= N0) rg += R(p, q);
       }
       return value_type(e.dir) * (rg - gbinv(e.j, q));
-    }
-
-    // det_manip's consistency check of the inverse (its own is private): rebuild G^-1 and compare, then keep the fresh one
-    void check() {
-      n_opts = 0;
-      if (N == 0) return;
-      matrix_type res(N, N);
-      for (long i = 0; i < N; ++i)
-        for (long j = 0; j < N; ++j) res(i, j) = f(x_values[i], y_values[j]);
-      res      = nda::linalg::inv(res);
-      double r = 0, r2 = 0; // max |res - M^-1| and max |res + M^-1| in one pass, no N x N temporaries
-      for (long i = 0; i < N; ++i)
-        for (long j = 0; j < N; ++j) {
-          double d = double(std::abs(res(i, j) - mat_inv(i, j)));
-          r        = std::isfinite(d) ? std::max(r, d) : INFINITY; // a NaN / inf must fail the check, not vanish in max
-          r2 = std::max(r2, double(std::abs(res(i, j) + mat_inv(i, j))));
-        }
-      if (not(r < precision_error * r2)) TRIQS_RUNTIME_ERROR << "submatrix_det: deviation above critical threshold, N = " << N << ", " << r;
-      if (not(r < precision_warning * r2))
-        std::cerr << "Warning : submatrix_det deviation above warning threshold, N = " << N << ", max |M^-1 - M^-1_true| = " << r << "\n";
-      mat_inv(range(N), range(N)) = res;
     }
   };
 
