@@ -12,7 +12,7 @@ using triqs::operators::bilinear_type;
 namespace triqs_ctint::measures {
 
   chiAB_tau::chiAB_tau(params_t const &params_, qmc_config_t &qmc_config_, container_set *results)
-     : params(params_), qmc_config(qmc_config_) {
+     : params(params_), qmc_config(qmc_config_), results_(results) {
 
     if (params.chi_ops.empty()) TRIQS_RUNTIME_ERROR << " Empty operator pair list detected in chiAB measurement \n";
 
@@ -97,6 +97,9 @@ namespace triqs_ctint::measures {
     tau_points_.reserve(L_);
     for (auto tau : tau_mesh) tau_points_.push_back(tau_t::from_double(double(tau)));
 
+    step_ = nda::zeros<dcomplex>(L_, long(op_pairs.size()));
+    bins_ = triqs::stat::lin_binning<nda::array<dcomplex, 2>>(step_, 128, 1);
+
     // Flatten map to vector, pre-allocate scratch arrays, and fill constant side
     groups_.reserve(group_map.size());
     for (auto &[key, grp] : group_map) {
@@ -135,6 +138,8 @@ namespace triqs_ctint::measures {
 
   void chiAB_tau::accumulate(mc_weight_t sign) {
     Z += sign;
+    ++N_;
+    step_() = 0;
 
     for (auto &grp : groups_) {
       long E = static_cast<long>(grp.entries.size());
@@ -166,10 +171,10 @@ namespace triqs_ctint::measures {
         }
       }
 
-      // Scatter ratios into chiAB_tau_ (l-outer for row-major cache locality)
+      // Scatter ratios into this step's contribution (l-outer for row-major cache locality)
       auto scatter = [&](auto const &ratios) {
         for (long l = 0; l < L_; ++l)
-          for (long e = 0; e < E; ++e) chiAB_tau_.data()(l, grp.entries[e].target_idx) += grp.entries[e].coef * sign * ratios(l, e);
+          for (long e = 0; e < E; ++e) step_(l, grp.entries[e].target_idx) += grp.entries[e].coef * sign * ratios(l, e);
       };
 
       switch (grp.case_type) {
@@ -194,12 +199,22 @@ namespace triqs_ctint::measures {
         }
       }
     }
+
+    chiAB_tau_.data() += step_;
+    bins_ << step_;
   }
 
   void chiAB_tau::collect_results(mpi::communicator const &comm) {
+    // Collective: every rank's bins enter the error (autocorrelation included through the binning)
+    auto [mean, err, tau] = bins_.mean_error_and_tau(comm);
+
     Z          = mpi::all_reduce(Z, comm);
+    N_         = mpi::all_reduce(N_, comm);
     chiAB_tau_ = mpi::all_reduce(chiAB_tau_, comm);
     chiAB_tau_ = chiAB_tau_ / Z;
+
+    // Error of <sign x chi> per step over |<sign>|, as static_obs_errors
+    results_->chiAB_tau_errors = nda::array<double, 2>(err / std::abs(Z / double(N_)));
   }
 
 } // namespace triqs_ctint::measures

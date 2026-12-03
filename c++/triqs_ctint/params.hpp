@@ -201,7 +201,8 @@ namespace triqs_ctint {
     bool measure_chi2pp_tau = false;
     /// Measure \f$ \chi^{(2)}_{ph}(\tau) \f$ by insertion?
     bool measure_chi2ph_tau = false;
-    /// Measure \f$ \chi_{AB}(\tau) \f$ by insertion?
+    /// Measure \f$ \chi_{AB}(\tau) \f$ by insertion (with chiAB_tau_errors)? The equal-time \f$ \langle A B \rangle \f$ is
+    /// static_obs of the operator A * B.
     bool measure_chiAB_tau = false;
     /// List of operator pairs \f$ (A, B) \f$ for the \f$ \chi_{AB} \f$ measurement.
     std::vector<std::pair<many_body_operator, many_body_operator>> chi_ops = {};

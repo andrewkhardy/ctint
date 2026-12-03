@@ -123,6 +123,9 @@ namespace triqs_ctint {
     /// The correlation function $\chi_AB$ in imaginary times
     std::optional<gf<mesh::dlr_imtime, tensor_valued<1>>> chiAB_tau;
 
+    /// Error bars of chiAB_tau from linear binning, on its tau nodes: [tau node, pair]
+    std::optional<nda::array<double, 2>> chiAB_tau_errors;
+
     /// Static expectation values $\langle C_i \rangle$ measured by operator insertion with tau-averaging
     std::optional<nda::array<dcomplex, 1>> static_obs;
 
@@ -247,6 +250,7 @@ namespace triqs_ctint {
       h5_write(grp, "chi2pp_tau", c.chi2pp_tau);
       h5_write(grp, "chi2ph_tau", c.chi2ph_tau);
       h5_write(grp, "chiAB_tau", c.chiAB_tau);
+      h5_write(grp, "chiAB_tau_errors", c.chiAB_tau_errors);
       h5_write(grp, "static_obs", c.static_obs);
       h5_write(grp, "static_obs_errors", c.static_obs_errors);
       h5_write(grp, "M_iw", c.M_iw);
@@ -316,6 +320,7 @@ namespace triqs_ctint {
       h5_read(grp, "chi2pp_tau", c.chi2pp_tau);
       h5_read(grp, "chi2ph_tau", c.chi2ph_tau);
       h5_read(grp, "chiAB_tau", c.chiAB_tau);
+      h5::try_read(grp, "chiAB_tau_errors", c.chiAB_tau_errors);
       h5::try_read(grp, "static_obs", c.static_obs);
       h5::try_read(grp, "static_obs_errors", c.static_obs_errors);
       h5_read(grp, "M_iw", c.M_iw);
