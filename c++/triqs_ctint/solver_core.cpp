@@ -6,7 +6,6 @@
 #include "./solver_core.hpp"
 #include "./measures.hpp"
 
-#include <chrono>
 #include <cmath>
 #include <complex>
 #include "./moves/insert.hpp"
@@ -193,75 +192,14 @@ namespace triqs_ctint {
     // Warmup
     if (auto_warmup) {
       report(3) << "\nWarming up (auto) ..." << std::endl;
-      mc.set_verbosity(0);
-
-      // Automatic warmup: run until perturbation order stabilizes
-      double mean_k       = 0.0;
-      double prev_mean_k  = 0.0;
-      mc_weight_t sign_sum = 0.0;
-      int64_t n_acc       = 0;
-      int n_stable        = 0;
-      bool converged      = false;
-      double next_print   = 2.0; // first periodic print after 2 seconds
-
-      constexpr int check_interval    = 100;
-      constexpr int min_warmup        = 100;
-      constexpr double rtol           = 0.03;
-      constexpr int n_stable_required = 3;
-
-      auto clock_cb = triqs::utility::clock_callback(params.max_time);
-      auto t0       = std::chrono::steady_clock::now();
-
-      auto after_duty = [&]() {
-        double k = static_cast<double>(qmc_config.perturbation_order());
-        ++n_acc;
-        mean_k += (k - mean_k) / n_acc; // online mean
-        sign_sum += mc.get_sign();
-      };
-
-      auto stop_cb = [&]() -> bool {
-        if (clock_cb()) return true;
-        if (n_acc < min_warmup || n_acc % check_interval != 0) return false;
-
-        // Periodic status print
-        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        if (elapsed > next_print) {
-          next_print = 1.25 * elapsed + 2.0;
-          report(3) << "  mean k = " << mean_k << ", sign = " << std::real(sign_sum / static_cast<double>(n_acc)) << " (" << n_acc << " cycles)\n";
-        }
-
-        // Compute relative change of running mean
-        double rel_change = std::abs(mean_k - prev_mean_k) / std::max(std::abs(mean_k), 1.0);
-        prev_mean_k       = mean_k;
-
-        if (rel_change < rtol)
-          ++n_stable;
-        else
-          n_stable = 0;
-
-        bool local_converged  = (n_stable >= n_stable_required);
-        int global_converged  = mpi::all_reduce(static_cast<int>(local_converged), world, MPI_MIN);
-        converged             = (global_converged == 1);
-        return converged;
-      };
-
       typename decltype(mc)::run_param_t rp;
-      rp.ncycles             = params.max_warmup_cycles;
+      rp.ncycles             = 100000;
       rp.cycle_length        = warmup_cycle_length;
-      rp.stop_callback       = stop_cb;
-      rp.after_cycle_duty    = after_duty;
+      rp.stop_callback       = triqs::utility::clock_callback(params.max_time);
       rp.comm                = world;
       if (not params.initial_configuration.empty()) rp.initial_sign = initial_sign;
-      rp.enable_measures     = false;
       rp.propagate_exception = params.rethrow_exception;
-      mc.run(rp);
-
-      if (!converged)
-        report(1) << "  WARNING: did not converge after " << params.max_warmup_cycles << " cycles\n";
-      else
-        report(3) << "  mean k = " << mean_k << " -> converged\n";
-
-      mc.set_verbosity(params.verbosity);
+      mc.warmup_auto(rp, [&] { return double(qmc_config.perturbation_order()); });
     } else {
       report(3) << "\nWarming up ..." << std::endl;
       // Register warmup measurements for fixed warmup progress display
