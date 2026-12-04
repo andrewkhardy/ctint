@@ -120,6 +120,30 @@ class Solver(SolverCore):
         assert bl0 == bl0p and bl1 == bl1p
         return (bl0, bl1, u0, u0p, u1, u1p)
 
+    def _d0_signs(self):
+        """The sign of each D0 channel in alpha's order (block pair, orbital pair), from D0(tau): a vertex is
+        -D0(tau - tau') (n_a - alpha_a)(n_b - alpha_b), so its two shifts are opposite for a repulsive channel and alike
+        for an attractive one, as the h_int terms by the sign of their coefficient; 0 for a vanishing channel. Raises
+        when a channel changes sign in tau, where no single shift direction fits.
+
+        :meta private:
+        """
+        gf_struct = self.constr_params.gf_struct
+        n_bl, R = len(gf_struct), gf_struct[0][1]
+        signs = np.zeros(n_bl * n_bl * R * R)
+        for ibl1, (bl1, _) in enumerate(gf_struct):
+            for ibl2, (bl2, _) in enumerate(gf_struct):
+                d_tau = make_gf_imtime(make_gf_dlr(self.D0_iw[bl1, bl2]),
+                                       self.constr_params.n_tau_dynamical_interactions).data.real
+                for a in range(R):
+                    for b in range(R):
+                        v = d_tau[:, a, b]
+                        v = v[np.abs(v) > 1e-10]  # the channels vertex_factories keeps
+                        if np.any(v > 0) and np.any(v < 0):
+                            raise ValueError(f"D0[{bl1}, {bl2}][{a}, {b}](tau) changes sign: no alpha shift fits it")
+                        signs[ibl1 * n_bl * R * R + ibl2 * R * R + a * R + b] = np.sign(v[0]) if len(v) else 0.0
+        return signs
+
     def find_alpha_from_HF_solver(self, solve_params):
         r"""Determine the :math:`\alpha`-tensor from a self-consistent Hartree-Fock solution.
 
@@ -206,8 +230,9 @@ class Solver(SolverCore):
                 alpha[n, 1, 0, s] = np.conj(n01) + np.sign(coeff) * sgn * delta[1] * has_offdiag
                 alpha[n, 1, 1, s] = n11 + sgn * delta[0]
 
-        # Fill D0 alpha entries with per-orbital diagonal densities
+        # Fill D0 alpha entries with per-orbital diagonal densities, shifted by the sign of each channel
         if n_D0_total > 0:
+            d0_signs = self._d0_signs()
             for ibl1, (bl1, _) in enumerate(gf_struct):
                 for ibl2, (bl2, _) in enumerate(gf_struct):
                     for a in range(R):
@@ -215,7 +240,7 @@ class Solver(SolverCore):
                             d = ibl1 * n_bl * R * R + ibl2 * R * R + a * R + b
                             for s in range(n_s):
                                 sgn = 1 - 2 * s
-                                alpha[n_terms + d, 0, 0, s] = hf_solver.density[bl1][a, a] + sgn * delta[0]
+                                alpha[n_terms + d, 0, 0, s] = hf_solver.density[bl1][a, a] - d0_signs[d] * sgn * delta[0]
                                 alpha[n_terms + d, 1, 1, s] = hf_solver.density[bl2][b, b] + sgn * delta[0]
 
         alpha = _validate_and_clip_alpha(alpha)
@@ -324,17 +349,14 @@ class Solver(SolverCore):
             alpha[l, ..., 0] = [[0.5 + d0,  d1], [-d1, 0.5 - d0]]
             alpha[l, ..., 1] = [[0.5 - d0, -d1], [ d1, 0.5 + d0]]
 
-        # Fill D0 alpha entries with trivial density (0.5) + delta shifts
+        # Fill D0 alpha entries with trivial density (0.5) + delta shifts, opposite for a repulsive channel and alike
+        # for an attractive one
         if n_D0_total > 0:
-            for ibl1 in range(n_bl):
-                for ibl2 in range(n_bl):
-                    for a in range(R):
-                        for b in range(R):
-                            d = ibl1 * n_bl * R * R + ibl2 * R * R + a * R + b
-                            alpha[n_terms + d, 0, 0, 0] = 0.5 + delta[0]
-                            alpha[n_terms + d, 1, 1, 0] = 0.5 - delta[0]
-                            alpha[n_terms + d, 0, 0, 1] = 0.5 - delta[0]
-                            alpha[n_terms + d, 1, 1, 1] = 0.5 + delta[0]
+            d0_signs = self._d0_signs()
+            for d in range(n_D0_total):
+                for s, sgn in enumerate((1, -1)):
+                    alpha[n_terms + d, 0, 0, s] = 0.5 + d0_signs[d] * sgn * delta[0]
+                    alpha[n_terms + d, 1, 1, s] = 0.5 - sgn * delta[0]
 
         return _validate_and_clip_alpha(alpha)
 
