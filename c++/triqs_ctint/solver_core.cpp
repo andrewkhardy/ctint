@@ -423,7 +423,7 @@ namespace triqs_ctint {
         for (int i : range(R)) {
           dcomplex shift = 0.0;
           for (int sigp : range(n_bl))
-            for (int j : range(R)) shift += (D0_static[sig][sigp](i, j) + D0_static[sigp][sig](j, i)) * block_density[sigp][j];
+            for (int j : range(R)) shift += 0.5 * (D0_static[sig][sigp](i, j) + D0_static[sigp][sig](j, i)) * block_density[sigp][j];
           G0_shift_iw_inv[sig].data()(range::all, i, i) -= shift;
         }
       }

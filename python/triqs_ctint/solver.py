@@ -92,6 +92,10 @@ class Solver(SolverCore):
     automatically from a self-consistent Hartree-Fock solution when it is not
     given explicitly to :meth:`solve`.
 
+    ``D0_iw`` (``use_D``) and ``Jperp_iw`` (``use_Jperp``) are in CT-SEG's and CT-HYB's convention:
+    :math:`\frac12 \sum_{ab} \iint D_{0,ab}(\tau - \tau') n_a(\tau) n_b(\tau')
+    + \frac12 \iint J_\perp(\tau - \tau') [S^+(\tau) S^-(\tau') + S^-(\tau) S^+(\tau')] / 2`.
+
     Parameters
     ----------
     **constr_params

@@ -46,7 +46,7 @@ w0=1.0
 
 # Dynamic Spin-Spin Interaction
 J = 0.5
-S.Jperp_iw[0,0] << 0.5 * J**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
+S.Jperp_iw[0,0] << J**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
 
 # --------- Solve! ----------
 S.solve(h_int=h_int,

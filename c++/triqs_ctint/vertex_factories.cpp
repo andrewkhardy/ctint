@@ -110,7 +110,8 @@ namespace triqs_ctint {
           auto [sig, dtau]  = cyclic_difference(t, tp);
           int s             = rng(n_s);
           double prop_proba = 1.0 / (beta * beta * indices.size() * n_s);
-          return vertex_t{indices[n], t, t, tp, tp, -D0_tau_lst[n](dtau) / n_s, prop_proba, labels[n], s};
+          // CT-SEG's convention, 1/2 sum_ab int int D0_ab n_a n_b: one vertex per ordered pair (a, b) carries D0_ab / 2
+          return vertex_t{indices[n], t, t, tp, tp, -0.5 * D0_tau_lst[n](dtau) / n_s, prop_proba, labels[n], s};
         };
 
         vertex_factories.emplace_back(l);
@@ -158,7 +159,8 @@ namespace triqs_ctint {
           tau_t tp          = tau_t::random(rng);
           auto [sig, dtau]  = cyclic_difference(t, tp);
           double prop_proba = 1.0 / (beta * beta * indices.size());
-          return vertex_t{indices[n], t, t, tp, tp, Jperp_tau_lst[n](dtau) / 2.0, prop_proba}; // We add two identical terms above -> Divide by 2
+          // CT-SEG's convention, 1/2 int int Jperp [S+ S- + S- S+] / 2: each of the two vertices carries Jperp / 4
+          return vertex_t{indices[n], t, t, tp, tp, Jperp_tau_lst[n](dtau) / 4.0, prop_proba};
         };
 
         vertex_factories.emplace_back(l);

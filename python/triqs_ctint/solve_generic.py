@@ -57,10 +57,9 @@ def solve_generic(
     h_int : Operator
         Interaction Hamiltonian.
     D0_iw : Block2Gf, optional
-        Bosonic Weiss field of the retarded density-density interaction in CT-SEG's and CT-HYB's convention,
-        S = 1/2 sum_ab int int D0_ab(tau - tau') n_a(tau) n_b(tau'), on MeshDLRImFreq or MeshImFreq (to DLR as
-        Delta_iw). It is evaluated at the Solver's bosonic DLR nodes and halved there (use_D: one vertex -D0_ab per
-        ordered pair), and the orbital charges' correlator is measured (chiAB_tau, unless chi_ops is given) for Pi_iw.
+        Bosonic Weiss field of the retarded density-density interaction (the Solver's convention, as CT-SEG's), on
+        MeshDLRImFreq or MeshImFreq (to DLR as Delta_iw), evaluated at the Solver's bosonic DLR nodes. The orbital
+        charges' correlator is then measured (chiAB_tau, unless chi_ops is given) for Pi_iw.
     dlr : bool, optional
         As CT-HYB's and CT-SEG's: every result on the DLR nodes, which is the only mode CT-INT has (False raises).
     **solver_params
@@ -112,13 +111,11 @@ def solve_generic(
     # Create solver and set G0_iw
     S = Solver(**constr_params)
     S.G0_iw << G0_iw
-    if D0_iw is not None:
-        D0 = S.D0_iw.copy()  # D0 at the Solver's bosonic DLR nodes
-        for (b1, b2), d in D0:
-            coef = make_gf_dlr(D0_iw[b1, b2])
+    if D0_iw is not None:  # at the Solver's bosonic DLR nodes
+        for b1, b2 in D0_iw.indices:
+            coef, d = make_gf_dlr(D0_iw[b1, b2]), S.D0_iw[b1, b2]
             for w in d.mesh:
                 d[w] = coef(w)
-            S.D0_iw[b1, b2] << 0.5 * d
 
     # Solve
     mpi.report("Solving the impurity problem with CT-INT")
@@ -146,7 +143,7 @@ def solve_generic(
     if S.density_matrix is not None:
         result_kwargs['density_matrix'] = S.density_matrix
     if measure_pi:
-        result_kwargs['Pi_iw'] = _polarization(S, h_int, D0, gf_struct)
+        result_kwargs['Pi_iw'] = _polarization(S, h_int, S.D0_iw, gf_struct)
 
     return SolverResults(**result_kwargs)
 

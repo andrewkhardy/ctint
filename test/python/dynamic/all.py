@@ -47,11 +47,11 @@ w0=1.0
 
 # Dynamic Spin-Spin Interaction
 J = 0.5;
-S.Jperp_iw[0,0] << 0.5 * J**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
+S.Jperp_iw[0,0] << J**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
 
 # Dynamic Density-Density Interaction
 D = 0.5
-S.D0_iw['up','dn'][0,0]  << D**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
+S.D0_iw['up','dn'][0,0]  << 2*D**2*(inverse(iOmega_n-w0)-inverse(iOmega_n+w0))
 
 # --------- Solve! ----------
 S.solve(h_int=h_int,
