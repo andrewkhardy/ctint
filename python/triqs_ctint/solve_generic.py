@@ -13,7 +13,8 @@ from triqs.gfs import iOmega_n, make_gf_dlr
 from triqs.gfs.tools import inverse
 from triqs.operators import Operator
 from triqs.operators.util.extractors import block_matrix_from_op
-from triqs.solver_utils import SolverResults, dlr_inputs, orbitals, charges, density_interaction, polarization
+from triqs.solver_utils import (SolverResults, dlr_inputs, orbitals, charges, density_interaction,
+                                charge_susceptibility, polarization)
 
 from triqs_ctint import Solver
 
@@ -151,18 +152,10 @@ def solve_generic(
 
 
 def _polarization(S, h_int, D0, gf_struct):
-    """Pi_iw of the orbital charges at the Solver's bosonic DLR nodes, from their correlator chi_ab = <N_a(tau) N_b>
-    - beta <N_a><N_b> delta_nu0 (chiAB_iw of the pairs (N_a, N_b), real, symmetric), as CT-HYB's and CT-SEG's."""
+    """Pi_iw of the orbital charges at the Solver's bosonic DLR nodes, from chiAB_iw of the pairs (N_a, N_b)."""
     U = density_interaction(h_int, D0, gf_struct)
-    if not np.allclose([complex(w) for w in S.chiAB_iw.mesh], [complex(w) for w in U.mesh]):
-        raise RuntimeError("chiAB_iw and D0_iw are not on the same bosonic DLR nodes")
+    nn = U.copy()
+    nn.data[:] = S.chiAB_iw.data.reshape(nn.data.shape)
     block = {bl: i for i, (bl, _) in enumerate(gf_struct)}
-    N = np.array([S.densities[block[up[0]]][up[1]] + S.densities[block[dn[0]]][dn[1]] for up, dn in orbitals(gf_struct)]).real
-    n = len(N)
-    chi = U.copy()
-    for k, w in enumerate(U.mesh):
-        c = S.chiAB_iw.data[k].reshape(n, n).real
-        if w.index == 0:
-            c = c - U.mesh.beta * np.outer(N, N)
-        chi.data[k] = 0.5 * (c + c.T)
-    return polarization(chi, U)
+    N = [S.densities[block[up[0]]][up[1]] + S.densities[block[dn[0]]][dn[1]] for up, dn in orbitals(gf_struct)]
+    return polarization(charge_susceptibility(nn, N), U)

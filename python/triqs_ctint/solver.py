@@ -121,28 +121,23 @@ class Solver(SolverCore):
         return (bl0, bl1, u0, u0p, u1, u1p)
 
     def _d0_signs(self):
-        """The sign of each D0 channel in alpha's order (block pair, orbital pair), from D0(tau): a vertex is
-        -D0(tau - tau') (n_a - alpha_a)(n_b - alpha_b), so its two shifts are opposite for a repulsive channel and alike
-        for an attractive one, as the h_int terms by the sign of their coefficient; 0 for a vanishing channel. Raises
-        when a channel changes sign in tau, where no single shift direction fits.
+        """The sign of each D0 channel (block pair, orbital pair) in alpha's order, from D0(tau): a vertex
+        -D0 (n_a - alpha_a)(n_b - alpha_b) wants opposite shifts when repulsive and alike when attractive, as the h_int
+        terms by the sign of their coefficient; 0 for a vanishing channel. Raises when a channel changes sign in tau.
 
         :meta private:
         """
-        gf_struct = self.constr_params.gf_struct
-        n_bl, R = len(gf_struct), gf_struct[0][1]
-        signs = np.zeros(n_bl * n_bl * R * R)
-        for ibl1, (bl1, _) in enumerate(gf_struct):
-            for ibl2, (bl2, _) in enumerate(gf_struct):
-                d_tau = make_gf_imtime(make_gf_dlr(self.D0_iw[bl1, bl2]),
-                                       self.constr_params.n_tau_dynamical_interactions).data.real
-                for a in range(R):
-                    for b in range(R):
-                        v = d_tau[:, a, b]
-                        v = v[np.abs(v) > 1e-10]  # the channels vertex_factories keeps
-                        if np.any(v > 0) and np.any(v < 0):
-                            raise ValueError(f"D0[{bl1}, {bl2}][{a}, {b}](tau) changes sign: no alpha shift fits it")
-                        signs[ibl1 * n_bl * R * R + ibl2 * R * R + a * R + b] = np.sign(v[0]) if len(v) else 0.0
-        return signs
+        bls = [bl for bl, _ in self.constr_params.gf_struct]
+        signs = np.zeros((len(bls), len(bls)) + self.D0_iw[bls[0], bls[0]].target_shape)
+        for i, b1 in enumerate(bls):
+            for j, b2 in enumerate(bls):
+                d = make_gf_imtime(make_gf_dlr(self.D0_iw[b1, b2]),
+                                   self.constr_params.n_tau_dynamical_interactions).data.real
+                pos, neg = (d > 1e-10).any(0), (d < -1e-10).any(0)  # 1e-10: the channels vertex_factories keeps
+                if (pos & neg).any():
+                    raise ValueError(f"D0[{b1}, {b2}](tau) changes sign: no alpha shift fits it")
+                signs[i, j] = pos.astype(float) - neg
+        return signs.ravel()
 
     def find_alpha_from_HF_solver(self, solve_params):
         r"""Determine the :math:`\alpha`-tensor from a self-consistent Hartree-Fock solution.
