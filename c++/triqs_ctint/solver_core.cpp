@@ -181,8 +181,8 @@ namespace triqs_ctint {
           ++n_initial_skipped;
         }
       }
-      report(3) << "initial_configuration: " << n_initial_restored << " vertices rebuilt, " << n_initial_skipped << " left out, sign "
-                << initial_sign << "\n";
+      report(3) << "initial_configuration on rank 0: " << n_initial_restored << " vertices rebuilt, " << n_initial_skipped
+                << " dropped; this one configuration has weight sign " << initial_sign << "\n";
     }
 
     // Determine cycle length for warmup phase
