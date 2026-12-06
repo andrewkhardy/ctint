@@ -249,6 +249,7 @@ namespace triqs_ctint {
       std::stable_sort(col_num.begin(), col_num.end(), [this](long a, long b) { return y_values[a] < y_values[b]; });
       sign = parity(row_num) * parity(col_num);
 
+      base::auto_regenerate_step();
       n_opts += s;
       if (n_opts > n_opts_max_before_check) base::check_mat_inv();
       S.clear();
