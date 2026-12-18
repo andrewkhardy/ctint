@@ -185,6 +185,10 @@ namespace triqs_ctint {
                 << " dropped; this one configuration has weight sign " << initial_sign << "\n";
     }
 
+    // max_time bounds the whole solve, the warmup and the series for tau half of it: a slow warmup never leaves the
+    // accumulation without time (cthyb SMnO d, 12-17: 7209 s of warmup in a 7800 s run)
+    auto const clock_cb = triqs::utility::clock_callback(params.max_time), warmup_cb = triqs::utility::clock_callback((params.max_time + 1) / 2);
+    int warmup_status   = 0;
     // Determine cycle length for warmup phase
     int warmup_cycle_length = (params.length_cycle >= 0) ? int(length_cycle) : 100;
     bool auto_warmup        = (params.n_warmup_cycles < 0);
@@ -195,11 +199,11 @@ namespace triqs_ctint {
       typename decltype(mc)::run_param_t rp;
       rp.ncycles             = 100000;
       rp.cycle_length        = warmup_cycle_length;
-      rp.stop_callback       = triqs::utility::clock_callback(params.max_time);
+      rp.stop_callback       = warmup_cb;
       rp.comm                = world;
       if (not params.initial_configuration.empty()) rp.initial_sign = initial_sign;
       rp.propagate_exception = params.rethrow_exception;
-      mc.warmup_auto(rp, [&] { return double(qmc_config.perturbation_order()); });
+      warmup_status          = mc.warmup_auto(rp, [&] { return double(qmc_config.perturbation_order()); });
     } else {
       report(3) << "\nWarming up ..." << std::endl;
       // Register warmup measurements for fixed warmup progress display
@@ -207,19 +211,21 @@ namespace triqs_ctint {
       mc.add_measure(measures::average_k{params, qmc_config, &result_set()}, "perturbation order measure", /* enable_timer */ true, /* report */ true);
       // Fixed warmup: user-specified number of cycles
       if (params.initial_configuration.empty())
-        mc.run(params.n_warmup_cycles, warmup_cycle_length, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+        warmup_status = mc.run(params.n_warmup_cycles, warmup_cycle_length, warmup_cb, /* do_measure */ true);
       else { // as the call above, with the sign of the rebuilt configuration
         typename decltype(mc)::run_param_t rp;
         rp.ncycles             = params.n_warmup_cycles;
         rp.cycle_length        = warmup_cycle_length;
-        rp.stop_callback       = triqs::utility::clock_callback(params.max_time);
+        rp.stop_callback       = warmup_cb;
         rp.initial_sign        = initial_sign;
         rp.comm                = world;
         rp.propagate_exception = params.rethrow_exception;
-        mc.run(rp);
+        warmup_status = mc.run(rp);
       }
       mc.clear_measures();
     }
+    if (mpi::all_reduce(int(warmup_status == 1), world, MPI_MAX))
+      TRIQS_RUNTIME_ERROR << "the warmup used its half of max_time = " << params.max_time << " s before the order settled: raise max_time";
     auto warmup_cycles_done_ = mc.get_current_cycle_number();
     auto restored_ = n_initial_restored, skipped_ = n_initial_skipped;
     double warmup_time_      = mc.get_accumulation_time();
@@ -264,7 +270,7 @@ namespace triqs_ctint {
       };
       constexpr long n_series = 100000;
       mc.measure_autocorrelation({.ncycles             = n_series,
-                                  .stop_callback       = triqs::utility::clock_callback(params.max_time),
+                                  .stop_callback       = warmup_cb,
                                   .comm                = world,
                                   .propagate_exception = params.rethrow_exception},
                                  observables);
@@ -319,9 +325,9 @@ namespace triqs_ctint {
     // Perform QMC run and collect results
     report(3) << "\nAccumulating ..." << std::endl;
     if (!auto_length_cycle)
-      mc.run(params.n_cycles, effective_length_cycle, triqs::utility::clock_callback(params.max_time), /* do_measure */ true);
+      mc.run(params.n_cycles, effective_length_cycle, clock_cb, /* do_measure */ true);
     else {
-      mc.accumulate_auto_cycle({.ncycles = params.n_cycles, .stop_callback = triqs::utility::clock_callback(params.max_time), .comm = world},
+      mc.accumulate_auto_cycle({.ncycles = params.n_cycles, .stop_callback = clock_cb, .comm = world},
                                params.max_length_cycle);
       auto const &cl    = mc.get_cycle_length();
       length_cycle_used = int(cl.length);
