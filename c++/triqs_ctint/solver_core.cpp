@@ -167,7 +167,11 @@ namespace triqs_ctint {
         TRIQS_ASSERT2(label >= 0 and label < long(indices.size()) and s >= 0 and s < params.n_s and n >= 0 and n <= long(tau32_max),
                       "ERROR: initial_configuration holds a vertex that is not a static vertex of this h_int and n_s.");
         if (params.max_order >= 0 and qmc_config.perturbation_order() >= params.max_order) break;
-        vertex_t v = make_static_vertex(params, indices, amplitudes, int(label), tau_t{std::uint64_t(n) * tau32_to_tau}, int(s));
+        // + the vertex's index (in units of beta / (2^64 - 1), rounded away on save): two vertices less than beta / 2^32
+        // apart in the saved run share a grid point, and two vertices at one tau break the equal-time rule of G0hat_t
+        // (8A Nambu beta 40, 12-17/19: ~1 % of solves over 64 ranks)
+        std::uint64_t const k = i / 3, grid = std::uint64_t(n) * tau32_to_tau;
+        vertex_t v = make_static_vertex(params, indices, amplitudes, int(label), tau_t{std::uint64_t(n) < tau32_max ? grid + k : grid - k}, int(s));
         lazy_op << v;
         auto ratio = lazy_op.execute_try_insert();
         if (std::isfinite(std::abs(ratio)) and std::abs(ratio) > 1e-12) {
@@ -186,7 +190,8 @@ namespace triqs_ctint {
     }
 
     // max_time bounds the whole solve, the warmup and the series for tau half of it: a slow warmup never leaves the
-    // accumulation without time (cthyb SMnO d, 12-17: 7209 s of warmup in a 7800 s run)
+    // accumulation without time (cthyb SMnO d, 12-17: 7209 s of warmup in a 7800 s run). A cut warmup is flagged, not fatal:
+    // from a carried configuration the order can creep by ~1 % for hours while the pooled z test calls it unsettled
     auto const clock_cb = triqs::utility::clock_callback(params.max_time), warmup_cb = triqs::utility::clock_callback((params.max_time + 1) / 2);
     int warmup_status   = 0;
     // Determine cycle length for warmup phase
@@ -224,14 +229,14 @@ namespace triqs_ctint {
       }
       mc.clear_measures();
     }
-    if (mpi::all_reduce(int(warmup_status == 1), world, MPI_MAX))
-      TRIQS_RUNTIME_ERROR << "the warmup used its half of max_time = " << params.max_time << " s before the order settled: raise max_time";
+    bool const warmup_cut_ = mpi::all_reduce(int(warmup_status == 1), world, MPI_MAX);
+    if (warmup_cut_) report(3) << "warmup cut at half of max_time = " << params.max_time << " s before the order settled (result warmup_cut)\n";
     auto warmup_cycles_done_ = mc.get_current_cycle_number();
     auto restored_ = n_initial_restored, skipped_ = n_initial_skipped;
     double warmup_time_      = mc.get_accumulation_time();
 
     container_set::operator=(container_set{});
-    warmup_cycles_done = warmup_cycles_done_;
+    warmup_cycles_done = warmup_cycles_done_, warmup_cut = warmup_cut_;
     n_initial_restored = restored_, n_initial_skipped = skipped_;
 
     // Automatic length_cycle: cycles of one move give tau, the largest autocorrelation time in moves

@@ -35,6 +35,9 @@ namespace triqs_ctint {
     /// Number of warmup cycles actually performed
     int64_t warmup_cycles_done = 0;
 
+    /// The warmup was cut at half of max_time before it ended (on any rank): the automatic one before the order settled
+    bool warmup_cut = false;
+
     /// The length_cycle value used during accumulation (after auto-determination)
     int length_cycle_used = 0;
 
@@ -222,6 +225,7 @@ namespace triqs_ctint {
       h5_write(grp, "average_k_error", c.average_k_error);
       h5_write(grp, "auto_corr_time", c.auto_corr_time);
       h5_write(grp, "warmup_cycles_done", c.warmup_cycles_done);
+      h5_write(grp, "warmup_cut", c.warmup_cut);
       h5_write(grp, "length_cycle_used", c.length_cycle_used);
       h5_write(grp, "last_configuration", c.last_configuration);
       h5_write(grp, "warmup_time", c.warmup_time);
@@ -291,6 +295,7 @@ namespace triqs_ctint {
       h5::try_read(grp, "average_k_error", c.average_k_error);
       h5::try_read(grp, "auto_corr_time", c.auto_corr_time);
       h5::try_read(grp, "warmup_cycles_done", c.warmup_cycles_done);
+      h5::try_read(grp, "warmup_cut", c.warmup_cut);
       h5::try_read(grp, "length_cycle_used", c.length_cycle_used);
       h5::try_read(grp, "last_configuration", c.last_configuration);
       h5::try_read(grp, "warmup_time", c.warmup_time);
